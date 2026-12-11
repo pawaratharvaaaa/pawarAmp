@@ -4,8 +4,8 @@ venv/
 **/__pycache__/
 *.py[cod]
 *.egg-info/
-build/
-dist/
+/build/
+/dist/
 
 # Frontend Dependencies & Build Artifacts
 frontend/node_modules/
@@ -14,7 +14,7 @@ frontend/tsconfig.tsbuildinfo
 *.local
 
 # Local Audio Library, Artwork Cache & SQLite Database
-data/
+/data/
 
 # OS & Editor Artifacts
 .DS_Store
