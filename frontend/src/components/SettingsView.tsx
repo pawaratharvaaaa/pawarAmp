@@ -1,8 +1,18 @@
 import React, { useEffect, useState } from "react";
-import { Bell, FolderPlus, Headphones, Monitor, Palette, Sliders, Trash2 } from "lucide-react";
+import { Bell, FolderPlus, Headphones, Monitor, Palette, RotateCcw, Sliders, Trash2 } from "lucide-react";
 import { api } from "../api";
 import { requestMediaNotificationPermission } from "../hooks/useMediaSession";
-import type { AudioDeviceInfo, DitherMode, DspConfig, LookAndFeelSettings, OutputConfig } from "../types";
+import type {
+  AccentMode,
+  AudioDeviceInfo,
+  CoverShape,
+  DitherMode,
+  DspConfig,
+  LookAndFeelSettings,
+  OutputConfig,
+  SurfaceTheme,
+  UiFont,
+} from "../types";
 
 interface SettingsViewProps {
   devices: AudioDeviceInfo[];
@@ -12,8 +22,28 @@ interface SettingsViewProps {
   onUpdateOutput: (cfg: OutputConfig) => void;
   onUpdateDsp: (cfg: DspConfig) => void;
   onUpdateLookAndFeel: (patch: Partial<LookAndFeelSettings>) => void;
+  onResetLookAndFeel: () => void;
   onLibraryChanged: () => void;
 }
+
+const ACCENT_SWATCHES: { id: AccentMode; label: string; color: string }[] = [
+  { id: "dynamic", label: "Auto Art", color: "conic-gradient(#ff9e2c, #38bdf8, #34d399, #fb7185, #c084fc, #ff9e2c)" },
+  { id: "amber", label: "Amber", color: "#ff9e2c" },
+  { id: "cyan", label: "Cyan", color: "#38bdf8" },
+  { id: "emerald", label: "Emerald", color: "#34d399" },
+  { id: "crimson", label: "Crimson", color: "#fb7185" },
+  { id: "violet", label: "Violet", color: "#c084fc" },
+  { id: "gold", label: "Gold", color: "#facc15" },
+  { id: "frost", label: "Frost", color: "#f8fafc" },
+];
+
+const SURFACE_THEMES: { id: SurfaceTheme; label: string; color: string }[] = [
+  { id: "obsidian", label: "Obsidian", color: "#0c0d11" },
+  { id: "oled", label: "OLED Black", color: "#000000" },
+  { id: "midnight", label: "Midnight", color: "#070b16" },
+  { id: "charcoal", label: "Warm Vinyl", color: "#120e0c" },
+  { id: "emerald_slate", label: "Dark Moss", color: "#08110e" },
+];
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   devices,
@@ -23,6 +53,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onUpdateOutput,
   onUpdateDsp,
   onUpdateLookAndFeel,
+  onResetLookAndFeel,
   onLibraryChanged,
 }) => {
   const [roots, setRoots] = useState<{ id: number; path: string; display_name: string }[]>([]);
@@ -127,30 +158,107 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      {/* Look & Feel (Poweramp Skin Customization) */}
-      <section className="p-4 sm:p-5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-4">
-        <div className="flex items-center gap-2 text-sm font-bold text-white">
-          <Palette className="w-4 h-4 text-[var(--accent)]" />
-          <h2>Look &amp; Feel (Poweramp v3 Dark Obsidian Skin)</h2>
+      {/* Look & Feel (Custom Themes, Colors & Visual Studio) */}
+      <section className="p-4 sm:p-5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-white">
+            <Palette className="w-4 h-4 text-[var(--accent)]" />
+            <h2>Theme, Colors &amp; Look &amp; Feel</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onResetLookAndFeel}
+            title="Reset Appearance to Defaults"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-medium text-white/75 hover:text-white transition"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Reset</span>
+          </button>
+        </div>
+
+        {/* Accent Color Swatches + Custom Color Picker */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between text-xs">
+            <span className="text-[#9BA3B4] font-medium">Accent Color</span>
+            <span className="text-[11px] text-white/60 capitalize">
+              {lookAndFeel.accentMode === "custom" ? lookAndFeel.customAccentColor : lookAndFeel.accentMode}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {ACCENT_SWATCHES.map((sw) => {
+              const selected = lookAndFeel.accentMode === sw.id;
+              return (
+                <button
+                  key={sw.id}
+                  type="button"
+                  onClick={() => onUpdateLookAndFeel({ accentMode: sw.id })}
+                  title={sw.label}
+                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-medium border transition ${
+                    selected
+                      ? "bg-white/[0.12] border-[var(--accent)] text-white"
+                      : "bg-black/25 border-white/10 text-white/70 hover:text-white hover:border-white/25"
+                  }`}
+                >
+                  <span
+                    style={{ background: sw.color }}
+                    className="w-3.5 h-3.5 rounded-full ring-1 ring-white/25 shrink-0"
+                  />
+                  <span>{sw.label}</span>
+                </button>
+              );
+            })}
+
+            {/* Custom Color Input */}
+            <label
+              title="Pick Any Custom Accent Color"
+              className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-medium border cursor-pointer transition ${
+                lookAndFeel.accentMode === "custom"
+                  ? "bg-white/[0.12] border-[var(--accent)] text-white"
+                  : "bg-black/25 border-white/10 text-white/70 hover:text-white hover:border-white/25"
+              }`}
+            >
+              <input
+                type="color"
+                value={lookAndFeel.customAccentColor}
+                onChange={(e) =>
+                  onUpdateLookAndFeel({ accentMode: "custom", customAccentColor: e.target.value })
+                }
+                className="w-4 h-4 rounded-full border-0 bg-transparent p-0 cursor-pointer"
+              />
+              <span>Custom</span>
+            </label>
+          </div>
+        </div>
+
+        {/* Surface Background Theme Swatches */}
+        <div className="space-y-2">
+          <span className="text-xs text-[#9BA3B4] font-medium block">Background Theme</span>
+          <div className="flex flex-wrap gap-2">
+            {SURFACE_THEMES.map((st) => {
+              const selected = lookAndFeel.surfaceTheme === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => onUpdateLookAndFeel({ surfaceTheme: st.id })}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-xl text-[11px] font-medium border transition ${
+                    selected
+                      ? "bg-white/[0.12] border-[var(--accent)] text-white"
+                      : "bg-black/25 border-white/10 text-white/70 hover:text-white"
+                  }`}
+                >
+                  <span
+                    style={{ backgroundColor: st.color }}
+                    className="w-3.5 h-3.5 rounded-full ring-1 ring-white/30"
+                  />
+                  <span>{st.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-          <label className="flex flex-col gap-1">
-            <span className="text-[#9BA3B4]">Accent Color Source</span>
-            <select
-              value={lookAndFeel.accentMode}
-              onChange={(e) =>
-                onUpdateLookAndFeel({ accentMode: e.target.value as LookAndFeelSettings["accentMode"] })
-              }
-              className="bg-[#12151E] text-white px-3 py-2 rounded-xl border border-white/12"
-            >
-              <option value="dynamic">Dynamic (Extract from Album Cover)</option>
-              <option value="amber">Classic Poweramp Amber (#FF9E2C)</option>
-              <option value="cyan">Audiophile Cyan (#38BDF8)</option>
-              <option value="emerald">Studio Emerald (#34D399)</option>
-            </select>
-          </label>
-
           <label className="flex flex-col gap-1">
             <span className="text-[#9BA3B4]">Waveseek Style</span>
             <select
@@ -167,14 +275,104 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </label>
 
           <label className="flex flex-col gap-1">
+            <span className="text-[#9BA3B4]">Album Cover Shape</span>
+            <select
+              value={lookAndFeel.coverShape}
+              onChange={(e) => onUpdateLookAndFeel({ coverShape: e.target.value as CoverShape })}
+              className="bg-[#12151E] text-white px-3 py-2 rounded-xl border border-white/12"
+            >
+              <option value="rounded">Rounded Card (Modern)</option>
+              <option value="sharp">Sharp Square (Vinyl Sleeve)</option>
+              <option value="circle">Circular Disc</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[#9BA3B4]">Interface Font (Lyrics Keeps Default)</span>
+            <select
+              value={lookAndFeel.uiFont}
+              onChange={(e) => onUpdateLookAndFeel({ uiFont: e.target.value as UiFont })}
+              className="bg-[#12151E] text-white px-3 py-2 rounded-xl border border-white/12"
+            >
+              <option value="jakarta">Plus Jakarta Sans (Recommended)</option>
+              <option value="system">System Clean Sans</option>
+              <option value="mono">JetBrains Studio Mono</option>
+            </select>
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[#9BA3B4]">Lyrics Text Size ({lookAndFeel.lyricsFontSize}px)</span>
+            <input
+              type="range"
+              min={18}
+              max={42}
+              value={lookAndFeel.lyricsFontSize}
+              onChange={(e) => onUpdateLookAndFeel({ lyricsFontSize: Number(e.target.value) })}
+              className="pa-slider my-2"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1">
             <span className="text-[#9BA3B4]">Background Art Blur ({lookAndFeel.blurIntensity}px)</span>
             <input
               type="range"
-              min={16}
+              min={12}
               max={80}
               value={lookAndFeel.blurIntensity}
               onChange={(e) => onUpdateLookAndFeel({ blurIntensity: Number(e.target.value) })}
               className="pa-slider"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[#9BA3B4]">Background Darkness ({Math.round(lookAndFeel.scrimOpacity * 100)}%)</span>
+            <input
+              type="range"
+              min={0.25}
+              max={0.9}
+              step={0.05}
+              value={lookAndFeel.scrimOpacity}
+              onChange={(e) => onUpdateLookAndFeel({ scrimOpacity: Number(e.target.value) })}
+              className="pa-slider"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="text-[#9BA3B4]">Glass Frost Intensity ({Math.round(lookAndFeel.glassOpacity * 100)}%)</span>
+            <input
+              type="range"
+              min={0.04}
+              max={0.22}
+              step={0.01}
+              value={lookAndFeel.glassOpacity}
+              onChange={(e) => onUpdateLookAndFeel({ glassOpacity: Number(e.target.value) })}
+              className="pa-slider"
+            />
+          </label>
+
+          <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/5 cursor-pointer">
+            <div>
+              <div className="font-semibold text-white">Cover Ambient Glow</div>
+              <div className="text-[10px] text-[#8E96A8]">Accent halo behind hero artwork</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={lookAndFeel.coverGlow}
+              onChange={(e) => onUpdateLookAndFeel({ coverGlow: e.target.checked })}
+              className="accent-[var(--accent)] w-4 h-4"
+            />
+          </label>
+
+          <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/5 cursor-pointer">
+            <div>
+              <div className="font-semibold text-white">Lyrics Focus Blur</div>
+              <div className="text-[10px] text-[#8E96A8]">Blur inactive lines unless hovered</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={lookAndFeel.lyricsBlurFocus}
+              onChange={(e) => onUpdateLookAndFeel({ lyricsBlurFocus: e.target.checked })}
+              className="accent-[var(--accent)] w-4 h-4"
             />
           </label>
 

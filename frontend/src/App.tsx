@@ -79,6 +79,12 @@ const DEFAULT_TEL: PlaybackTelemetry = {
 
 const DEFAULT_LOOK: LookAndFeelSettings = {
   accentMode: "dynamic",
+  customAccentColor: "#ff9e2c",
+  surfaceTheme: "obsidian",
+  uiFont: "jakarta",
+  coverShape: "rounded",
+  coverGlow: false,
+  glassOpacity: 0.09,
   blurIntensity: 48,
   scrimOpacity: 0.72,
   waveseekStyle: "centered",
@@ -87,6 +93,31 @@ const DEFAULT_LOOK: LookAndFeelSettings = {
   lyricsFontSize: 30,
   lyricsAlign: "left",
   lyricsDimOpacity: 0.78,
+  lyricsBlurFocus: true,
+};
+
+const ACCENT_HEX_MAP: Record<string, string> = {
+  amber: "#ff9e2c",
+  cyan: "#38bdf8",
+  emerald: "#34d399",
+  crimson: "#fb7185",
+  violet: "#c084fc",
+  gold: "#facc15",
+  frost: "#f8fafc",
+};
+
+const SURFACE_BG_MAP: Record<LookAndFeelSettings["surfaceTheme"], string> = {
+  obsidian: "#0c0d11",
+  oled: "#000000",
+  midnight: "#070b16",
+  charcoal: "#120e0c",
+  emerald_slate: "#08110e",
+};
+
+const UI_FONT_MAP: Record<LookAndFeelSettings["uiFont"], string> = {
+  jakarta: '"Plus Jakarta Sans Variable", "Segoe UI Variable", system-ui, -apple-system, sans-serif',
+  system: '"Segoe UI Variable", system-ui, -apple-system, sans-serif',
+  mono: '"JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace',
 };
 
 const REPEAT_ORDER: RepeatMode[] = ["off", "repeat_list", "repeat_song", "advance_list"];
@@ -255,7 +286,7 @@ export function App() {
       .catch(() => {});
   }, [telemetry.track_id]);
 
-  // Dynamic Poweramp Accent Color Injection with Perceptual Luminance Contrast Floor
+  // Dynamic Theme, Surface Background, Font, Glass & Contrast-Safe Accent Color Injection
   useEffect(() => {
     const ensureReadableDarkAccent = (hex: string): string => {
       const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -277,10 +308,25 @@ export function App() {
     let accent = "#ff9e2c";
     if (lookAndFeel.accentMode === "dynamic" && track?.dominant_color) {
       accent = ensureReadableDarkAccent(track.dominant_color);
-    } else if (lookAndFeel.accentMode === "cyan") accent = "#38bdf8";
-    else if (lookAndFeel.accentMode === "emerald") accent = "#34d399";
-    document.documentElement.style.setProperty("--accent", accent);
-  }, [lookAndFeel.accentMode, track]);
+    } else if (lookAndFeel.accentMode === "custom") {
+      accent = ensureReadableDarkAccent(lookAndFeel.customAccentColor || "#ff9e2c");
+    } else if (ACCENT_HEX_MAP[lookAndFeel.accentMode]) {
+      accent = ACCENT_HEX_MAP[lookAndFeel.accentMode];
+    }
+
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty("--accent", accent);
+    rootStyle.setProperty("--bg-canvas", SURFACE_BG_MAP[lookAndFeel.surfaceTheme] || "#0c0d11");
+    rootStyle.setProperty("--ui-font", UI_FONT_MAP[lookAndFeel.uiFont] || UI_FONT_MAP.jakarta);
+    rootStyle.setProperty("--glass-alpha", String(lookAndFeel.glassOpacity));
+  }, [
+    lookAndFeel.accentMode,
+    lookAndFeel.customAccentColor,
+    lookAndFeel.surfaceTheme,
+    lookAndFeel.uiFont,
+    lookAndFeel.glassOpacity,
+    track,
+  ]);
 
   // Global Keyboard Shortcuts
   useEffect(() => {
@@ -398,7 +444,7 @@ export function App() {
           api.playQueue(recent.map((t) => t.id), 0).then(setTelemetry);
         }
       }}
-      className="relative flex flex-col h-dvh w-full overflow-hidden bg-[#0C0D11] text-[#F5F7FA]"
+      className="relative flex flex-col h-dvh w-full overflow-hidden bg-[var(--bg-canvas)] text-[#F5F7FA] transition-colors duration-300"
     >
       {/* Poweramp Ambient Blurred Album Artwork Backdrop */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden z-0">
@@ -477,6 +523,10 @@ export function App() {
                   onUpdateOutput={handleUpdateOutput}
                   onUpdateDsp={handleUpdateDsp}
                   onUpdateLookAndFeel={updateLookAndFeel}
+                  onResetLookAndFeel={() => {
+                    setLookAndFeel(DEFAULT_LOOK);
+                    localStorage.setItem("aetheramp_look_v3", JSON.stringify(DEFAULT_LOOK));
+                  }}
                   onLibraryChanged={() => setLibraryRefreshKey((k) => k + 1)}
                 />
               ) : (
@@ -562,6 +612,10 @@ export function App() {
                 onUpdateOutput={handleUpdateOutput}
                 onUpdateDsp={handleUpdateDsp}
                 onUpdateLookAndFeel={updateLookAndFeel}
+                onResetLookAndFeel={() => {
+                  setLookAndFeel(DEFAULT_LOOK);
+                  localStorage.setItem("aetheramp_look_v3", JSON.stringify(DEFAULT_LOOK));
+                }}
                 onLibraryChanged={() => setLibraryRefreshKey((k) => k + 1)}
               />
             )}

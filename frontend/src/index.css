@@ -9,6 +9,8 @@
   color-scheme: dark;
   --bg-canvas: #0c0d11;
   --bg-elevated: rgba(19, 21, 28, 0.86);
+  --ui-font: var(--font-sans);
+  --glass-alpha: 0.09;
   --text-primary: #f5f7fa;
   --text-secondary: #9ca3b2;
   --accent: #ff9e2c;
@@ -31,7 +33,7 @@ body,
   padding: 0;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: var(--font-sans);
+  font-family: var(--ui-font, var(--font-sans));
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   user-select: none;

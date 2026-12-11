@@ -348,13 +348,14 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
               const dist = activeIdx >= 0 ? Math.abs(idx - activeIdx) : 1;
               const canSeek = lyrics.synced && ln.timestamp_ms !== null;
 
+              const useBlur = lookAndFeel.lyricsBlurFocus;
               const stateStyle = !lyrics.synced
                 ? "text-white/90 blur-none"
                 : isActive
                   ? "text-white blur-none drop-shadow-[0_2px_18px_rgba(255,255,255,0.22)]"
                   : isPast
-                    ? `${dist <= 1 ? "blur-[1.3px]" : "blur-[2.2px]"} text-white/30 hover:blur-none hover:text-white/95`
-                    : `${dist <= 1 ? "blur-[1px]" : "blur-[1.8px]"} text-white/62 hover:blur-none hover:text-white/95`;
+                    ? `${useBlur ? (dist <= 1 ? "blur-[1.3px]" : "blur-[2.2px]") : "blur-none"} text-white/30 hover:blur-none hover:text-white/95`
+                    : `${useBlur ? (dist <= 1 ? "blur-[1px]" : "blur-[1.8px]") : "blur-none"} text-white/62 hover:blur-none hover:text-white/95`;
 
               return (
                 <button
@@ -430,195 +431,205 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
         )}
       </div>
 
-      {/* Responsive Bottom Player Bar (stacked cleanly on mobile, 3-column Spotify bar on desktop) */}
-      <div className="relative z-10 bg-black/70 backdrop-blur-2xl border-t border-white/[0.08] px-4 sm:px-6 pt-3 pb-4 sm:py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-6">
-        {/* Track Info Row (full width on mobile, left 28% on desktop) */}
-        <div className="flex items-center justify-between gap-3 min-w-0 w-full sm:w-[28%]">
-          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-md bg-white/10 overflow-hidden shrink-0">
-              {track?.artwork_hash && (
-                <img src={`/api/artwork/${track.artwork_hash}`} alt="" className="w-full h-full object-cover" />
-              )}
+      {/* Floating Glassmorphic & Minimal Bottom Player Pill */}
+      <div className="relative z-10 px-3 sm:px-6 pb-3 sm:pb-5 pt-1 flex justify-center pointer-events-none">
+        <div
+          style={{
+            backgroundColor: `rgba(255, 255, 255, ${lookAndFeel.glassOpacity})`,
+          }}
+          className="pointer-events-auto w-full max-w-4xl rounded-[26px] backdrop-blur-2xl border border-white/[0.16] shadow-[0_20px_50px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.16)] px-3.5 sm:px-5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-5"
+        >
+          {/* Track Info Row (full width on mobile, compact left cluster on desktop) */}
+          <div className="flex items-center justify-between gap-2.5 min-w-0 w-full sm:w-[27%]">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-white/10 overflow-hidden shrink-0 ring-1 ring-white/10">
+                {track?.artwork_hash && (
+                  <img src={`/api/artwork/${track.artwork_hash}`} alt="" className="w-full h-full object-cover" />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] sm:text-xs font-semibold text-white truncate">{track?.title || "AetherAmp"}</div>
+                <div className="text-[11px] text-white/60 truncate">{track?.artist || "Offline Player"}</div>
+              </div>
             </div>
-            <div className="min-w-0 flex-1">
-              <div className="text-sm sm:text-xs font-semibold text-white truncate">{track?.title || "AetherAmp"}</div>
-              <div className="text-xs sm:text-[11px] text-white/60 truncate">{track?.artist || "Offline Player"}</div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {track && (
+                <button
+                  onClick={() => onRate(track.rating >= 5 ? 0 : 5)}
+                  aria-label="Favorite Track"
+                  className="p-1.5 sm:p-1 text-white/65 hover:text-white transition"
+                >
+                  <Star className={`w-4 h-4 ${track.rating > 0 ? "fill-[var(--accent)] text-[var(--accent)]" : ""}`} />
+                </button>
+              )}
+              <button
+                onClick={onOpenQueue}
+                title="Play Queue (Q)"
+                aria-label="Open Play Queue"
+                className="sm:hidden p-1.5 text-white/75 hover:text-white transition"
+              >
+                <ListMusic className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => onVolume(telemetry.volume > 0.01 ? 0 : lastVolRef.current || 0.75)}
+                aria-label="Mute Toggle"
+                className="sm:hidden p-1.5 text-white/75 hover:text-white transition"
+              >
+                {telemetry.volume <= 0.01 ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            {track && (
+          {/* Center Minimal Transport & Hairline Seekbar */}
+          <div className="w-full sm:flex-1 sm:max-w-lg flex flex-col-reverse sm:flex-col items-center gap-1.5 sm:gap-1 min-w-0">
+            <div className="flex items-center justify-between sm:justify-center w-full max-w-[260px] sm:max-w-none gap-2 sm:gap-4">
               <button
-                onClick={() => onRate(track.rating >= 5 ? 0 : 5)}
-                aria-label="Favorite Track"
-                className="p-1.5 sm:p-1 text-white/65 hover:text-white transition"
+                onClick={onCycleShuffle}
+                aria-label="Toggle Shuffle"
+                className={`p-1.5 sm:p-1 transition ${
+                  telemetry.shuffle_mode !== "off" ? "text-[var(--accent)]" : "text-white/55 hover:text-white"
+                }`}
               >
-                <Star className={`w-4 h-4 ${track.rating > 0 ? "fill-emerald-400 text-emerald-400" : ""}`} />
+                <Shuffle className="w-3.5 h-3.5" />
               </button>
-            )}
+              <button
+                onClick={() => onTransport("prev-force")}
+                aria-label="Previous Track"
+                className="p-1.5 sm:p-1 text-white/85 hover:text-white transition"
+              >
+                <SkipBack className="w-4 h-4 fill-current" />
+              </button>
+              <button
+                onClick={() => onTransport("toggle")}
+                aria-label={telemetry.state === "playing" ? "Pause" : "Play"}
+                className="w-9 h-9 sm:w-8 sm:h-8 rounded-full bg-white/95 text-[#0e1017] flex items-center justify-center hover:scale-105 active:scale-95 transition shadow-lg"
+              >
+                {telemetry.state === "playing" ? (
+                  <Pause className="w-4 h-4 fill-current" />
+                ) : (
+                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                )}
+              </button>
+              <button
+                onClick={() => onTransport("next")}
+                aria-label="Next Track"
+                className="p-1.5 sm:p-1 text-white/85 hover:text-white transition"
+              >
+                <SkipForward className="w-4 h-4 fill-current" />
+              </button>
+              <button
+                onClick={onCycleRepeat}
+                aria-label="Toggle Repeat"
+                className={`p-1.5 sm:p-1 transition ${
+                  telemetry.repeat_mode !== "off" ? "text-[var(--accent)]" : "text-white/55 hover:text-white"
+                }`}
+              >
+                {telemetry.repeat_mode === "repeat_song" ? (
+                  <Repeat1 className="w-3.5 h-3.5" />
+                ) : (
+                  <Repeat className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            <div className="w-full flex items-center gap-2">
+              <span className="text-[10px] tabular-nums text-white/60 w-8 text-left sm:text-right shrink-0">
+                {formatTimeMs(telemetry.position_ms)}
+              </span>
+              <div className="flex-1 min-w-0">
+                <WaveseekBar
+                  peaks={peaks}
+                  positionMs={telemetry.position_ms}
+                  durationMs={effectiveDurationMs}
+                  styleMode="classic"
+                  accentColor="var(--accent)"
+                  compact
+                  onSeek={onSeek}
+                />
+              </div>
+              <span className="text-[10px] tabular-nums text-white/60 w-8 text-right sm:text-left shrink-0">
+                {formatTimeMs(effectiveDurationMs)}
+              </span>
+            </div>
+          </div>
+
+          {/* Right: Desktop Minimal Controls + Frosted Volume Pill */}
+          <div
+            onWheel={(e) => {
+              const step = e.shiftKey ? 0.01 : 0.04;
+              const dir = e.deltaY < 0 ? 1 : -1;
+              onVolume(Math.max(0, Math.min(1, Math.round((telemetry.volume + dir * step) * 100) / 100)));
+            }}
+            className="hidden sm:flex items-center justify-end gap-2 sm:w-[27%]"
+          >
+            <button
+              onClick={onClose}
+              title="Lyrics Active (Click to Close)"
+              aria-label="Close Lyrics"
+              className="p-1 text-[var(--accent)] hover:brightness-110 transition"
+            >
+              <AlignLeft className="w-4 h-4" />
+            </button>
+
             <button
               onClick={onOpenQueue}
               title="Play Queue (Q)"
               aria-label="Open Play Queue"
-              className="sm:hidden p-1.5 text-white/75 hover:text-white transition"
+              className="p-1 text-white/65 hover:text-white transition"
             >
               <ListMusic className="w-4 h-4" />
             </button>
+
             <button
               onClick={() => onVolume(telemetry.volume > 0.01 ? 0 : lastVolRef.current || 0.75)}
               aria-label="Mute Toggle"
-              className="sm:hidden p-1.5 text-white/75 hover:text-white transition"
+              className="p-1 text-white/65 hover:text-white transition"
             >
               {telemetry.volume <= 0.01 ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
             </button>
-          </div>
-        </div>
 
-        {/* Transport & Timeline (Mobile puts Timeline above spacious Transport; Desktop puts Transport above Seekbar) */}
-        <div className="w-full sm:flex-1 sm:max-w-xl flex flex-col-reverse sm:flex-col items-center gap-2 sm:gap-1 min-w-0">
-          <div className="flex items-center justify-between sm:justify-center w-full max-w-[290px] sm:max-w-none gap-2 sm:gap-4 py-0.5 sm:py-0">
-            <button
-              onClick={onCycleShuffle}
-              aria-label="Toggle Shuffle"
-              className={`p-2 sm:p-1 transition ${
-                telemetry.shuffle_mode !== "off" ? "text-emerald-400" : "text-white/60 hover:text-white"
-              }`}
-            >
-              <Shuffle className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-            </button>
-            <button
-              onClick={() => onTransport("prev-force")}
-              aria-label="Previous Track"
-              className="p-2 sm:p-1 text-white/85 hover:text-white transition"
-            >
-              <SkipBack className="w-5 h-5 sm:w-4 sm:h-4 fill-current" />
-            </button>
-            <button
-              onClick={() => onTransport("toggle")}
-              aria-label={telemetry.state === "playing" ? "Pause" : "Play"}
-              className="w-11 h-11 sm:w-8 sm:h-8 rounded-full bg-white text-black flex items-center justify-center hover:scale-105 active:scale-95 transition shadow-lg"
-            >
-              {telemetry.state === "playing" ? (
-                <Pause className="w-5 h-5 sm:w-4 sm:h-4 fill-current" />
-              ) : (
-                <Play className="w-5 h-5 sm:w-4 sm:h-4 fill-current ml-0.5" />
-              )}
-            </button>
-            <button
-              onClick={() => onTransport("next")}
-              aria-label="Next Track"
-              className="p-2 sm:p-1 text-white/85 hover:text-white transition"
-            >
-              <SkipForward className="w-5 h-5 sm:w-4 sm:h-4 fill-current" />
-            </button>
-            <button
-              onClick={onCycleRepeat}
-              aria-label="Toggle Repeat"
-              className={`p-2 sm:p-1 transition ${
-                telemetry.repeat_mode !== "off" ? "text-emerald-400" : "text-white/60 hover:text-white"
-              }`}
-            >
-              {telemetry.repeat_mode === "repeat_song" ? (
-                <Repeat1 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              ) : (
-                <Repeat className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              )}
-            </button>
-          </div>
-
-          <div className="w-full flex items-center gap-2">
-            <span className="text-[11px] sm:text-[10px] tabular-nums text-white/65 sm:text-white/55 w-9 text-left sm:text-right shrink-0">
-              {formatTimeMs(telemetry.position_ms)}
-            </span>
-            <div className="flex-1 min-w-0">
-              <WaveseekBar
-                peaks={peaks}
-                positionMs={telemetry.position_ms}
-                durationMs={effectiveDurationMs}
-                styleMode="classic"
-                accentColor="#ffffff"
-                compact
-                onSeek={onSeek}
-              />
-            </div>
-            <span className="text-[11px] sm:text-[10px] tabular-nums text-white/65 sm:text-white/55 w-9 text-right sm:text-left shrink-0">
-              {formatTimeMs(effectiveDurationMs)}
-            </span>
-          </div>
-        </div>
-
-        {/* Right: Lyrics Indicator + Volume Bar + Exit */}
-        <div
-          onWheel={(e) => {
-            const step = e.shiftKey ? 0.01 : 0.04;
-            const dir = e.deltaY < 0 ? 1 : -1;
-            onVolume(Math.max(0, Math.min(1, Math.round((telemetry.volume + dir * step) * 100) / 100)));
-          }}
-          className="hidden sm:flex items-center justify-end gap-2.5 w-[26%] sm:w-[28%]"
-        >
-          <button
-            onClick={onClose}
-            title="Lyrics Active (Click to Close)"
-            aria-label="Close Lyrics"
-            className="p-1 text-emerald-400 hover:brightness-110 transition"
-          >
-            <AlignLeft className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={onOpenQueue}
-            title="Play Queue (Q)"
-            aria-label="Open Play Queue"
-            className="p-1 text-white/65 hover:text-white transition"
-          >
-            <ListMusic className="w-4 h-4" />
-          </button>
-
-          <button
-            onClick={() => onVolume(telemetry.volume > 0.01 ? 0 : lastVolRef.current || 0.75)}
-            aria-label="Mute Toggle"
-            className="p-1 text-white/65 hover:text-white transition"
-          >
-            {telemetry.volume <= 0.01 ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
-          </button>
-
-          <div
-            ref={volTrackRef}
-            role="slider"
-            tabIndex={0}
-            aria-label="Lyrics View Volume"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(telemetry.volume * 100)}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              volDragRef.current = e.pointerId;
-              try {
-                e.currentTarget.setPointerCapture(e.pointerId);
-              } catch {
-                // ignore
-              }
-              onVolume(clientXToVol(e.clientX));
-            }}
-            onPointerMove={(e) => {
-              if (volDragRef.current === e.pointerId) onVolume(clientXToVol(e.clientX));
-            }}
-            onPointerUp={(e) => {
-              if (volDragRef.current === e.pointerId) {
-                volDragRef.current = null;
+            <div
+              ref={volTrackRef}
+              role="slider"
+              tabIndex={0}
+              aria-label="Lyrics View Volume"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(telemetry.volume * 100)}
+              onPointerDown={(e) => {
+                e.preventDefault();
+                volDragRef.current = e.pointerId;
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // ignore
+                }
                 onVolume(clientXToVol(e.clientX));
-              }
-            }}
-            className="w-24 h-6 flex items-center cursor-pointer touch-none"
-          >
-            <div className="w-full h-1 rounded-full bg-white/20 overflow-hidden">
-              <div style={{ width: `${Math.round(telemetry.volume * 100)}%` }} className="h-full bg-white rounded-full" />
+              }}
+              onPointerMove={(e) => {
+                if (volDragRef.current === e.pointerId) onVolume(clientXToVol(e.clientX));
+              }}
+              onPointerUp={(e) => {
+                if (volDragRef.current === e.pointerId) {
+                  volDragRef.current = null;
+                  onVolume(clientXToVol(e.clientX));
+                }
+              }}
+              className="w-20 h-6 flex items-center cursor-pointer touch-none"
+            >
+              <div className="w-full h-1 rounded-full bg-white/25 overflow-hidden">
+                <div
+                  style={{ width: `${Math.round(telemetry.volume * 100)}%` }}
+                  className="h-full bg-[var(--accent)] rounded-full"
+                />
+              </div>
             </div>
-          </div>
 
-          <button onClick={onClose} aria-label="Exit Fullscreen" className="p-1 text-white/65 hover:text-white transition">
-            <Minimize2 className="w-3.5 h-3.5" />
-          </button>
+            <button onClick={onClose} aria-label="Exit Fullscreen" className="p-1 text-white/65 hover:text-white transition">
+              <Minimize2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 

@@ -213,8 +213,29 @@ export interface QueueState {
   telemetry: PlaybackTelemetry;
 }
 
+export type AccentMode =
+  | "dynamic"
+  | "amber"
+  | "cyan"
+  | "emerald"
+  | "crimson"
+  | "violet"
+  | "gold"
+  | "frost"
+  | "custom";
+
+export type SurfaceTheme = "obsidian" | "oled" | "midnight" | "charcoal" | "emerald_slate";
+export type CoverShape = "rounded" | "sharp" | "circle";
+export type UiFont = "jakarta" | "system" | "mono";
+
 export interface LookAndFeelSettings {
-  accentMode: "dynamic" | "amber" | "cyan" | "emerald";
+  accentMode: AccentMode;
+  customAccentColor: string;
+  surfaceTheme: SurfaceTheme;
+  uiFont: UiFont;
+  coverShape: CoverShape;
+  coverGlow: boolean;
+  glassOpacity: number;
   blurIntensity: number;
   scrimOpacity: number;
   waveseekStyle: "centered" | "bottom" | "classic";
@@ -223,4 +244,5 @@ export interface LookAndFeelSettings {
   lyricsFontSize: number;
   lyricsAlign: "center" | "left";
   lyricsDimOpacity: number;
+  lyricsBlurFocus: boolean;
 }

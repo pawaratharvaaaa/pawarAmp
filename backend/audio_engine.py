@@ -316,19 +316,25 @@ class PowerampAudioEngine:
                 fallback_rate = int(dev_info.get("default_samplerate", 48000))
             except Exception:
                 pass
-            stream = sd.OutputStream(
-                samplerate=fallback_rate,
-                blocksize=1024,
-                device=dev_idx,
-                channels=2,
-                dtype="float32",
-                callback=_callback,
-            )
-            stream._aether_label = (dev_idx, False)  # type: ignore[attr-defined]
-            stream.start()
-            self._stream = stream
-            self._active_device_rate = fallback_rate
-            self._active_device_label = f"{dev_label} (Shared Fallback)"
+            try:
+                stream = sd.OutputStream(
+                    samplerate=fallback_rate,
+                    blocksize=1024,
+                    device=dev_idx,
+                    channels=2,
+                    dtype="float32",
+                    callback=_callback,
+                )
+                stream._aether_label = (dev_idx, False)  # type: ignore[attr-defined]
+                stream.start()
+                self._stream = stream
+                self._active_device_rate = fallback_rate
+                self._active_device_label = f"{dev_label} (Shared Fallback)"
+            except Exception:
+                # Headless / locked audio device fallback so API & tests keep running
+                self._stream = None
+                self._active_device_rate = fallback_rate
+                self._active_device_label = f"{dev_label} (Device Unavailable)"
 
     @staticmethod
     def _raw_file_path(track: dict) -> str:

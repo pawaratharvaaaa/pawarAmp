@@ -383,7 +383,20 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
           >
             <div
               ref={albumArtCardRef}
-              className="w-full h-full rounded-[20px] overflow-hidden bg-[#13161E] shadow-[0_32px_84px_-12px_rgba(0,0,0,0.85)] ring-1 ring-white/[0.09] flex items-center justify-center"
+              style={
+                lookAndFeel.coverGlow
+                  ? {
+                      boxShadow: "0 30px 88px -12px rgba(0,0,0,0.88), 0 0 64px -16px var(--accent)",
+                    }
+                  : undefined
+              }
+              className={`w-full h-full ${
+                lookAndFeel.coverShape === "circle"
+                  ? "rounded-full"
+                  : lookAndFeel.coverShape === "sharp"
+                    ? "rounded-md"
+                    : "rounded-[20px]"
+              } overflow-hidden bg-[#13161E] shadow-[0_32px_84px_-12px_rgba(0,0,0,0.85)] ring-1 ring-white/[0.09] flex items-center justify-center transition-[border-radius,box-shadow] duration-300`}
             >
               {track.artwork_hash ? (
                 <img
