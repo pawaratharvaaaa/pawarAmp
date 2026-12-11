@@ -502,7 +502,7 @@ def bind_device_preset(req: BindDevicePresetRequest) -> dict[str, str]:
 @app.get("/api/audio/devices")
 def get_audio_devices() -> dict[str, Any]:
     return {
-        "devices": [d.model_dump() for d in list_audio_devices()],
+        "devices": [d.model_dump() for d in engine.list_audio_devices_safe()],
         "output_config": engine.get_output_config().model_dump(),
     }
 

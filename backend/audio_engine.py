@@ -116,38 +116,57 @@ class _SampleRingBuffer:
             return take
 
 
-def list_audio_devices() -> list[AudioDeviceInfo]:
+_PORTAUDIO_LOCK = threading.RLock()
+
+
+def _reinitialize_portaudio() -> None:
+    """Force PortAudio to re-enumerate Windows WASAPI/MME endpoints after device hot-plug."""
+    with _PORTAUDIO_LOCK:
+        try:
+            term = getattr(sd, "_terminate", None)
+            init = getattr(sd, "_initialize", None)
+            if callable(term) and callable(init):
+                term()
+                init()
+        except Exception:
+            pass
+
+
+def list_audio_devices(allow_reinit: bool = False) -> list[AudioDeviceInfo]:
     """Enumerate Windows output audio endpoints via PortAudio (WASAPI / DirectSound / WDM-KS / ASIO)."""
     devices: list[AudioDeviceInfo] = []
-    try:
-        hostapis = sd.query_hostapis()
-        all_devs = sd.query_devices()
-        raw_def = sd.default.device
-        raw_out = raw_def[1] if hasattr(raw_def, "__getitem__") else raw_def
-        default_out_idx = int(raw_out) if raw_out is not None else -1
-    except Exception as exc:
-        import sys
-        print(f"[AetherAmp] list_audio_devices failed: {exc!r}", file=sys.stderr)
-        return devices
+    with _PORTAUDIO_LOCK:
+        if allow_reinit:
+            _reinitialize_portaudio()
+        try:
+            hostapis = sd.query_hostapis()
+            all_devs = sd.query_devices()
+            raw_def = sd.default.device
+            raw_out = raw_def[1] if hasattr(raw_def, "__getitem__") else raw_def
+            default_out_idx = int(raw_out) if raw_out is not None else -1
+        except Exception as exc:
+            import sys
+            print(f"[AetherAmp] list_audio_devices failed: {exc!r}", file=sys.stderr)
+            return devices
 
-    for idx, dev in enumerate(all_devs):
-        if int(dev.get("max_output_channels", 0)) < 1:
-            continue
-        ha_idx = int(dev.get("hostapi", 0))
-        ha_name = str(hostapis[ha_idx].get("name", "Unknown")) if ha_idx < len(hostapis) else "Unknown"
-        supports_excl = "wasapi" in ha_name.lower() or "asio" in ha_name.lower()
-        devices.append(
-            AudioDeviceInfo(
-                id=f"{ha_idx}:{idx}",
-                index=idx,
-                name=str(dev.get("name", f"Device {idx}")),
-                host_api=ha_name,
-                max_output_channels=int(dev.get("max_output_channels", 2)),
-                default_samplerate=int(dev.get("default_samplerate", 48000)),
-                supports_exclusive=supports_excl,
-                is_default=(idx == default_out_idx),
+        for idx, dev in enumerate(all_devs):
+            if int(dev.get("max_output_channels", 0)) < 1:
+                continue
+            ha_idx = int(dev.get("hostapi", 0))
+            ha_name = str(hostapis[ha_idx].get("name", "Unknown")) if ha_idx < len(hostapis) else "Unknown"
+            supports_excl = "wasapi" in ha_name.lower() or "asio" in ha_name.lower()
+            devices.append(
+                AudioDeviceInfo(
+                    id=f"{ha_idx}:{idx}",
+                    index=idx,
+                    name=str(dev.get("name", f"Device {idx}")),
+                    host_api=ha_name,
+                    max_output_channels=int(dev.get("max_output_channels", 2)),
+                    default_samplerate=int(dev.get("default_samplerate", 48000)),
+                    supports_exclusive=supports_excl,
+                    is_default=(idx == default_out_idx),
+                )
             )
-        )
     # Prefer WASAPI devices at top for audiophile convenience
     devices.sort(key=lambda d: (0 if "wasapi" in d.host_api.lower() else (1 if "asio" in d.host_api.lower() else 2), not d.is_default, d.index))
     return devices
@@ -257,13 +276,31 @@ class PowerampAudioEngine:
                 pass
             self._stream = None
 
-    def _resolve_device_index(self) -> tuple[Optional[int], str, bool]:
-        devs = list_audio_devices()
+    def list_audio_devices_safe(self) -> list[AudioDeviceInfo]:
+        with self._ctrl_lock:
+            can_reinit = self._stream is None or self._state != "playing"
+            if can_reinit:
+                self._close_stream()
+            devs = list_audio_devices(allow_reinit=can_reinit)
+            if can_reinit and self._cur_decoder is not None:
+                self._ensure_stream(self._cur_decoder.sample_rate)
+            return devs
+
+    def _resolve_device_index(self, allow_reinit: bool = False) -> tuple[Optional[int], str, bool]:
+        devs = list_audio_devices(allow_reinit=False)
+        if allow_reinit and not devs:
+            devs = list_audio_devices(allow_reinit=True)
         target_id = self._output_cfg.device_id
         if target_id:
             for d in devs:
                 if d.id == target_id:
                     return d.index, f"{d.host_api}: {d.name}", d.supports_exclusive
+            # Selected device might have been hot-plugged or changed index; retry once after reinit
+            if allow_reinit:
+                devs = list_audio_devices(allow_reinit=True)
+                for d in devs:
+                    if d.id == target_id:
+                        return d.index, f"{d.host_api}: {d.name}", d.supports_exclusive
         # Prefer default WASAPI device if exclusive requested, otherwise system default
         if self._output_cfg.exclusive_mode:
             for d in devs:
@@ -272,15 +309,21 @@ class PowerampAudioEngine:
         for d in devs:
             if d.is_default:
                 return d.index, f"{d.host_api}: {d.name}", d.supports_exclusive
+        if devs:
+            d = devs[0]
+            return d.index, f"{d.host_api}: {d.name}", d.supports_exclusive
         return None, "System Default", False
 
     def _ensure_stream(self, desired_rate: int) -> None:
         target_rate = self._output_cfg.target_sample_rate or desired_rate
-        dev_idx, dev_label, supports_excl = self._resolve_device_index()
+        dev_idx, dev_label, supports_excl = self._resolve_device_index(
+            allow_reinit=(self._stream is None or not getattr(self._stream, "active", False))
+        )
         use_excl = self._output_cfg.exclusive_mode and supports_excl
 
         if (
             self._stream is not None
+            and getattr(self._stream, "active", False)
             and self._active_device_rate == target_rate
             and getattr(self._stream, "_aether_label", None) == (dev_idx, use_excl)
         ):
@@ -320,25 +363,32 @@ class PowerampAudioEngine:
                 fallback_rate = int(dev_info.get("default_samplerate", 48000))
             except Exception:
                 pass
-            try:
-                stream = sd.OutputStream(
-                    samplerate=fallback_rate,
-                    blocksize=1024,
-                    device=dev_idx,
-                    channels=2,
-                    dtype="float32",
-                    callback=_callback,
-                )
-                stream._aether_label = (dev_idx, False)  # type: ignore[attr-defined]
-                stream.start()
-                self._stream = stream
-                self._active_device_rate = fallback_rate
-                self._active_device_label = f"{dev_label} (Shared Fallback)"
-            except Exception:
-                # Headless / locked audio device fallback so API & tests keep running
-                self._stream = None
-                self._active_device_rate = fallback_rate
-                self._active_device_label = f"{dev_label} (Device Unavailable)"
+            for cand_dev, cand_rate, cand_label in (
+                (dev_idx, fallback_rate, f"{dev_label} (Shared Fallback)"),
+                (None, 48000, "System Default (Shared Fallback)"),
+                (None, 44100, "System Default (Shared Fallback)"),
+            ):
+                try:
+                    stream = sd.OutputStream(
+                        samplerate=cand_rate,
+                        blocksize=1024,
+                        device=cand_dev,
+                        channels=2,
+                        dtype="float32",
+                        callback=_callback,
+                    )
+                    stream._aether_label = (cand_dev, False)  # type: ignore[attr-defined]
+                    stream.start()
+                    self._stream = stream
+                    self._active_device_rate = cand_rate
+                    self._active_device_label = cand_label
+                    return
+                except Exception:
+                    continue
+            # Headless / locked audio device fallback so API & tests keep running
+            self._stream = None
+            self._active_device_rate = fallback_rate
+            self._active_device_label = f"{dev_label} (Device Unavailable)"
 
     @staticmethod
     def _raw_file_path(track: dict) -> str:
@@ -589,6 +639,9 @@ class PowerampAudioEngine:
                 self._load_track_at_cursor(autoplay=True)
                 return
             if self._cur_track is not None:
+                if self._stream is None or not getattr(self._stream, "active", False):
+                    desired_sr = self._cur_decoder.sample_rate if self._cur_decoder is not None else 48000
+                    self._ensure_stream(desired_sr)
                 self._fade_in_total = int(0.018 * self._active_device_rate)
                 self._fade_in_remaining = self._fade_in_total
                 self._state = "playing"
@@ -831,6 +884,7 @@ class PowerampAudioEngine:
 
     def _producer_loop(self) -> None:
         chunk_frames = 1024
+        last_stream_retry = 0.0
         while not self._stop_flag:
             with self._ctrl_lock:
                 state = self._state
@@ -844,7 +898,18 @@ class PowerampAudioEngine:
                 continue
 
             if self._ring.free_frames() < chunk_frames * 2:
-                time.sleep(0.008)
+                if self._stream is None or not getattr(self._stream, "active", False):
+                    now_mono = time.monotonic()
+                    if now_mono - last_stream_retry >= 1.5:
+                        last_stream_retry = now_mono
+                        with self._ctrl_lock:
+                            if self._cur_decoder is not None and (
+                                self._stream is None or not getattr(self._stream, "active", False)
+                            ):
+                                self._ensure_stream(self._cur_decoder.sample_rate)
+                    time.sleep(0.05)
+                else:
+                    time.sleep(0.008)
                 continue
 
             with self._decode_lock:
