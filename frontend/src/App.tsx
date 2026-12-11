@@ -9,6 +9,7 @@ import { MiniPlayerCard } from "./components/MiniPlayerCard";
 import { QueueDrawer } from "./components/QueueDrawer";
 import { SettingsView } from "./components/SettingsView";
 import TiltedDock from "@/components/ui/tilted-dock";
+import { useMediaSession } from "./hooks/useMediaSession";
 import type {
   AudioDeviceInfo,
   DspConfig,
@@ -359,6 +360,13 @@ export function App() {
     const next = SHUFFLE_ORDER[(idx + 1) % SHUFFLE_ORDER.length];
     api.setModes({ shuffle_mode: next }).then(setTelemetry);
   };
+
+  useMediaSession({
+    track,
+    telemetry,
+    onTransport: (action) => api.transport(action).then(setTelemetry),
+    onSeek: handleSeek,
+  });
 
   const handlePickFolder = async () => {
     const res = await api.pickLocalFolder();

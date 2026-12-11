@@ -38,15 +38,16 @@ def _wait_ready(port: int, timeout: float = 12.0) -> bool:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="AetherAmp — Local Poweramp-Grade Audiophile Music Player")
+    parser.add_argument("--host", default="127.0.0.1", help="Bind host (e.g., 127.0.0.1 local or 0.0.0.0 LAN for phone access)")
     parser.add_argument("--port", type=int, default=8765, help="Local port for audio engine & UI")
     parser.add_argument("--browser", action="store_true", help="Open in default web browser instead of native WebView2 window")
     parser.add_argument("--headless", action="store_true", help="Run audio server without opening a window")
     args = parser.parse_args()
 
     port = _find_free_port(args.port)
-    url = f"http://127.0.0.1:{port}"
+    url = f"http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{port}"
 
-    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    config = uvicorn.Config(app, host=args.host, port=port, log_level="warning")
     server = uvicorn.Server(config)
     srv_thread = threading.Thread(target=server.run, daemon=True)
     srv_thread.start()

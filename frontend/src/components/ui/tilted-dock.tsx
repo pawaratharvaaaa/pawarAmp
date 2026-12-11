@@ -42,7 +42,7 @@ export default function TiltedDock({ items = DEFAULT_ITEMS, activeId, onSelect, 
   return (
     <div style={{ perspective: "900px" }} className={cn("flex justify-center", className)}>
       <motion.div
-        className="flex items-center gap-8 sm:gap-11 px-8 sm:px-11 py-3.5 rounded-3xl
+        className="flex items-center gap-6 sm:gap-11 px-6 sm:px-11 py-3 sm:py-3.5 rounded-3xl
                    backdrop-blur-2xl bg-black/45
                    border border-white/15
                    shadow-[0_18px_48px_rgba(0,0,0,0.62)]"

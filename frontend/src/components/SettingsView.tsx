@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { FolderPlus, Headphones, Monitor, Palette, Sliders, Trash2 } from "lucide-react";
+import { Bell, FolderPlus, Headphones, Monitor, Palette, Sliders, Trash2 } from "lucide-react";
 import { api } from "../api";
+import { requestMediaNotificationPermission } from "../hooks/useMediaSession";
 import type { AudioDeviceInfo, DitherMode, DspConfig, LookAndFeelSettings, OutputConfig } from "../types";
 
 interface SettingsViewProps {
@@ -25,6 +26,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onLibraryChanged,
 }) => {
   const [roots, setRoots] = useState<{ id: number; path: string; display_name: string }[]>([]);
+  const [notifPerm, setNotifPerm] = useState<string>(() =>
+    typeof window !== "undefined" && "Notification" in window ? Notification.permission : "unsupported",
+  );
+  const [osNotifEnabled, setOsNotifEnabled] = useState<boolean>(
+    () => localStorage.getItem("aetheramp_os_notifications") !== "off",
+  );
 
   const loadRoots = () => api.listRoots().then(setRoots);
 
@@ -187,6 +194,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             />
           </label>
         </div>
+      </section>
+
+      {/* OS Media & Lock-Screen Notification Controls */}
+      <section className="p-4 sm:p-5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-bold text-white">
+            <Bell className="w-4 h-4 text-[var(--accent)]" />
+            <h2>Media Notification &amp; Lock Screen Controls</h2>
+          </div>
+          {notifPerm !== "granted" && notifPerm !== "unsupported" && (
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await requestMediaNotificationPermission();
+                setNotifPerm(res);
+              }}
+              className="px-3 py-1.5 rounded-full bg-[var(--accent)] text-[#0C0D11] text-xs font-bold hover:brightness-110 transition"
+            >
+              Enable Notification
+            </button>
+          )}
+        </div>
+        <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/5 cursor-pointer text-xs">
+          <div>
+            <div className="font-semibold text-white">Now Playing Notification Controls</div>
+            <div className="text-[10px] text-[#8E96A8]">
+              Shows Play/Pause/Prev/Next in system media tray &amp; notifications ({notifPerm === "granted" ? "Active" : notifPerm === "denied" ? "Blocked in browser" : "OS Media Session Active"})
+            </div>
+          </div>
+          <input
+            type="checkbox"
+            checked={osNotifEnabled}
+            onChange={(e) => {
+              const checked = e.target.checked;
+              setOsNotifEnabled(checked);
+              localStorage.setItem("aetheramp_os_notifications", checked ? "on" : "off");
+            }}
+            className="accent-[var(--accent)] w-4 h-4"
+          />
+        </label>
       </section>
 
       {/* Local Music Folders */}

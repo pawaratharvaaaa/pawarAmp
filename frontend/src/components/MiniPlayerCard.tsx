@@ -1,9 +1,10 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   Disc3,
   ListMusic,
   Maximize2,
+  MoveDiagonal2,
   Pause,
   Play,
   Plus,
@@ -47,14 +48,50 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
   const [scrubMs, setScrubMs] = useState<number | null>(null);
   const [hovered, setHovered] = useState(false);
   const [touchReveal, setTouchReveal] = useState(false);
+  const [resizing, setResizing] = useState(false);
+  const [viewport, setViewport] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
+  const [phoneWidth, setPhoneWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("aetheramp_mini_w_phone"));
+    return Number.isFinite(saved) && saved >= 148 ? saved : 186;
+  });
+  const [pcWidth, setPcWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem("aetheramp_mini_w_desktop"));
+    return Number.isFinite(saved) && saved >= 180 ? saved : 288;
+  });
   const seekBarRef = useRef<HTMLDivElement>(null);
   const seekPtrRef = useRef<number | null>(null);
   const swipeStartRef = useRef<{ x: number; pointerId: number } | null>(null);
+  const resizeStartRef = useRef<{ x: number; y: number; w: number; pointerId: number } | null>(null);
   const lastNonZeroVolRef = useRef(0.85);
+
+  useEffect(() => {
+    const onWinResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener("resize", onWinResize);
+    return () => window.removeEventListener("resize", onWinResize);
+  }, []);
 
   if (telemetry.volume > 0.01) {
     lastNonZeroVolRef.current = telemetry.volume;
   }
+
+  const isPhone = viewport.w < 640;
+  const minW = isPhone ? 148 : 180;
+  const heightCapW = Math.max(minW, viewport.h - 140);
+  const maxW = Math.max(minW, Math.min(isPhone ? viewport.w - 24 : 430, viewport.w - 24, heightCapW));
+  const rawW = isPhone ? phoneWidth : pcWidth;
+  const cardWidth = Math.max(minW, Math.min(maxW, rawW));
+  const isCompact = cardWidth < 236;
+
+  const commitWidth = (nextW: number, persist = true) => {
+    const clamped = Math.round(Math.max(minW, Math.min(maxW, nextW)));
+    if (isPhone) {
+      setPhoneWidth(clamped);
+      if (persist) localStorage.setItem("aetheramp_mini_w_phone", String(clamped));
+    } else {
+      setPcWidth(clamped);
+      if (persist) localStorage.setItem("aetheramp_mini_w_desktop", String(clamped));
+    }
+  };
 
   const effectiveDurationMs = telemetry.duration_ms || track.duration_ms || 0;
   const displayMs = scrubMs !== null ? scrubMs : telemetry.position_ms;
@@ -71,7 +108,7 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
   const liked = track.rating > 0;
   const shuffleOn = telemetry.shuffle_mode !== "off";
   const repeatOn = telemetry.repeat_mode !== "off";
-  const showControls = hovered || touchReveal || scrubMs !== null;
+  const showControls = hovered || touchReveal || resizing || scrubMs !== null;
 
   return (
     <div
@@ -80,8 +117,58 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
         setHovered(false);
         setTouchReveal(false);
       }}
-      className="fixed bottom-24 right-3 md:bottom-5 md:right-5 z-30 w-[272px] sm:w-[296px] rounded-2xl overflow-hidden bg-[#121214] shadow-[0_24px_64px_rgba(0,0,0,0.88)] ring-1 ring-white/[0.12] select-none"
+      style={{ width: `${cardWidth}px` }}
+      className="fixed bottom-24 right-3 md:bottom-5 md:right-5 z-30 rounded-2xl overflow-hidden bg-[#121214] shadow-[0_24px_64px_rgba(0,0,0,0.88)] ring-1 ring-white/[0.12] select-none"
     >
+      {/* Top-Left Corner Drag-to-Resize Handle (works on both Phone touch & PC mouse) */}
+      <button
+        type="button"
+        title="Drag to resize mini player (Double-click to reset)"
+        aria-label="Resize Mini Player"
+        onDoubleClick={() => commitWidth(isPhone ? 186 : 288)}
+        onPointerDown={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setResizing(true);
+          resizeStartRef.current = { x: e.clientX, y: e.clientY, w: cardWidth, pointerId: e.pointerId };
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            // ignore
+          }
+        }}
+        onPointerMove={(e) => {
+          const rs = resizeStartRef.current;
+          if (!rs || rs.pointerId !== e.pointerId) return;
+          const delta = Math.round((rs.x - e.clientX + (rs.y - e.clientY)) * 0.65);
+          commitWidth(rs.w + delta, false);
+        }}
+        onPointerUp={(e) => {
+          const rs = resizeStartRef.current;
+          if (!rs || rs.pointerId !== e.pointerId) return;
+          const delta = Math.round((rs.x - e.clientX + (rs.y - e.clientY)) * 0.65);
+          resizeStartRef.current = null;
+          setResizing(false);
+          try {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+              e.currentTarget.releasePointerCapture(e.pointerId);
+            }
+          } catch {
+            // ignore
+          }
+          commitWidth(rs.w + delta, true);
+        }}
+        onPointerCancel={() => {
+          resizeStartRef.current = null;
+          setResizing(false);
+        }}
+        className={`absolute top-1.5 left-1.5 z-30 p-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-white/80 hover:text-white cursor-nwse-resize touch-none transition-opacity duration-200 ${
+          showControls ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
+        }`}
+      >
+        <MoveDiagonal2 className="w-3.5 h-3.5 -rotate-90" />
+      </button>
+
       {/* Top Square Artwork Stage with Hover-Only Playback & Timeline Overlay */}
       <div
         onPointerDown={(e) => {
@@ -125,18 +212,20 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
               className="w-full h-full object-cover"
             />
           ) : (
-            <Disc3 className="w-16 h-16 text-white/30 animate-[spin_18s_linear_infinite]" />
+            <Disc3 className="w-14 h-14 text-white/30 animate-[spin_18s_linear_infinite]" />
           )}
         </div>
 
         {/* Hover-Only Darkening Scrim & Controls Overlay */}
         <div
-          className={`absolute inset-0 z-20 flex flex-col justify-end bg-gradient-to-b from-black/30 via-black/45 to-black/80 px-3 pt-3 pb-2.5 transition-opacity duration-200 ${
+          className={`absolute inset-0 z-20 flex flex-col justify-end bg-gradient-to-b from-black/30 via-black/45 to-black/80 ${
+            isCompact ? "px-2 pt-2 pb-1.5" : "px-3 pt-3 pb-2.5"
+          } transition-opacity duration-200 ${
             showControls ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
           }`}
         >
           {/* Centered Playback Controls */}
-          <div className="flex-1 flex items-center justify-center gap-1.5 sm:gap-2">
+          <div className={`flex-1 flex items-center justify-center ${isCompact ? "gap-0.5" : "gap-1.5 sm:gap-2"}`}>
             <button
               type="button"
               onClick={() => onVolume(telemetry.volume > 0.01 ? 0 : lastNonZeroVolRef.current || 0.75)}
@@ -149,21 +238,27 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
               aria-label="Mute or Adjust Volume"
               className="p-1.5 rounded-full text-white/85 hover:text-white hover:bg-black/35 transition"
             >
-              {telemetry.volume <= 0.01 ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4" />}
+              {telemetry.volume <= 0.01 ? (
+                <VolumeX className={`${isCompact ? "w-3.5 h-3.5" : "w-4 h-4"} text-red-400`} />
+              ) : (
+                <Volume2 className={isCompact ? "w-3.5 h-3.5" : "w-4 h-4"} />
+              )}
             </button>
 
-            <button
-              type="button"
-              onClick={onCycleShuffle}
-              title={`Shuffle: ${telemetry.shuffle_mode}`}
-              aria-label="Toggle Shuffle"
-              className={`relative p-1.5 rounded-full hover:bg-black/35 transition ${
-                shuffleOn ? "text-[#1ed760]" : "text-white/85 hover:text-white"
-              }`}
-            >
-              <Shuffle className="w-4 h-4" />
-              {shuffleOn && <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#1ed760]" />}
-            </button>
+            {!isCompact && (
+              <button
+                type="button"
+                onClick={onCycleShuffle}
+                title={`Shuffle: ${telemetry.shuffle_mode}`}
+                aria-label="Toggle Shuffle"
+                className={`relative p-1.5 rounded-full hover:bg-black/35 transition ${
+                  shuffleOn ? "text-[#1ed760]" : "text-white/85 hover:text-white"
+                }`}
+              >
+                <Shuffle className="w-4 h-4" />
+                {shuffleOn && <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#1ed760]" />}
+              </button>
+            )}
 
             <button
               type="button"
@@ -172,19 +267,21 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
               aria-label="Previous Track"
               className="p-1.5 rounded-full text-white hover:scale-110 active:scale-95 transition"
             >
-              <SkipBack className="w-4 h-4 fill-current" />
+              <SkipBack className={`${isCompact ? "w-3.5 h-3.5" : "w-4 h-4"} fill-current`} />
             </button>
 
             <button
               type="button"
               onClick={() => onTransport("toggle")}
               aria-label={telemetry.state === "playing" ? "Pause" : "Play"}
-              className="w-11 h-11 rounded-full bg-white text-[#121214] flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.65)] hover:scale-105 active:scale-95 transition"
+              className={`${
+                isCompact ? "w-9 h-9" : "w-11 h-11"
+              } rounded-full bg-white text-[#121214] flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.65)] hover:scale-105 active:scale-95 transition`}
             >
               {telemetry.state === "playing" ? (
-                <Pause className="w-5 h-5 fill-current" />
+                <Pause className={`${isCompact ? "w-4 h-4" : "w-5 h-5"} fill-current`} />
               ) : (
-                <Play className="w-5 h-5 fill-current ml-0.5" />
+                <Play className={`${isCompact ? "w-4 h-4" : "w-5 h-5"} fill-current ml-0.5`} />
               )}
             </button>
 
@@ -195,21 +292,23 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
               aria-label="Next Track"
               className="p-1.5 rounded-full text-white hover:scale-110 active:scale-95 transition"
             >
-              <SkipForward className="w-4 h-4 fill-current" />
+              <SkipForward className={`${isCompact ? "w-3.5 h-3.5" : "w-4 h-4"} fill-current`} />
             </button>
 
-            <button
-              type="button"
-              onClick={onCycleRepeat}
-              title={`Repeat: ${telemetry.repeat_mode}`}
-              aria-label="Toggle Repeat"
-              className={`relative p-1.5 rounded-full hover:bg-black/35 transition ${
-                repeatOn ? "text-[#1ed760]" : "text-white/85 hover:text-white"
-              }`}
-            >
-              {telemetry.repeat_mode === "repeat_song" ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
-              {repeatOn && <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#1ed760]" />}
-            </button>
+            {!isCompact && (
+              <button
+                type="button"
+                onClick={onCycleRepeat}
+                title={`Repeat: ${telemetry.repeat_mode}`}
+                aria-label="Toggle Repeat"
+                className={`relative p-1.5 rounded-full hover:bg-black/35 transition ${
+                  repeatOn ? "text-[#1ed760]" : "text-white/85 hover:text-white"
+                }`}
+              >
+                {telemetry.repeat_mode === "repeat_song" ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
+                {repeatOn && <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-[#1ed760]" />}
+              </button>
+            )}
 
             <button
               type="button"
@@ -224,7 +323,7 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
 
           {/* Bottom Timeline Scrub Bar Inside Artwork Stage */}
           <div className="space-y-0.5">
-            <div className="flex items-center justify-between text-[11px] font-medium tabular-nums text-white/90 drop-shadow-sm">
+            <div className={`flex items-center justify-between ${isCompact ? "text-[10px]" : "text-[11px]"} font-medium tabular-nums text-white/90 drop-shadow-sm`}>
               <span>{formatTimeMs(displayMs)}</span>
               <span>{formatTimeMs(effectiveDurationMs)}</span>
             </div>
@@ -286,13 +385,13 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
       </div>
 
       {/* Bottom Dark Metadata Footer */}
-      <div className="bg-[#121214] px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+      <div className={`bg-[#121214] flex items-center justify-between ${isCompact ? "px-2.5 py-2 gap-1.5" : "px-3.5 py-2.5 gap-2.5"}`}>
         <button onClick={onExpandToPlayer} className="min-w-0 flex-1 text-left group">
-          <div className="text-[13px] font-bold text-white truncate group-hover:underline">{track.title}</div>
-          <div className="text-[11px] text-white/65 truncate">{track.artist}</div>
+          <div className={`${isCompact ? "text-xs" : "text-[13px]"} font-bold text-white truncate group-hover:underline`}>{track.title}</div>
+          <div className={`${isCompact ? "text-[10px]" : "text-[11px]"} text-white/65 truncate`}>{track.artist}</div>
         </button>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className={`flex items-center ${isCompact ? "gap-1" : "gap-1.5"} shrink-0`}>
           <button
             type="button"
             onClick={onOpenQueue}
@@ -300,7 +399,7 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
             aria-label="Open Play Queue"
             className="p-1.5 rounded-full text-white/65 hover:text-white hover:bg-white/10 transition"
           >
-            <ListMusic className="w-4 h-4" />
+            <ListMusic className={isCompact ? "w-3.5 h-3.5" : "w-4 h-4"} />
           </button>
 
           <button
@@ -308,13 +407,13 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
             onClick={() => onRate(liked ? 0 : 5)}
             title={liked ? "Liked (Click to Remove)" : "Like Track"}
             aria-label={liked ? "Unlike Track" : "Like Track"}
-            className={`w-6 h-6 rounded-full flex items-center justify-center transition ${
+            className={`${isCompact ? "w-5 h-5" : "w-6 h-6"} rounded-full flex items-center justify-center transition ${
               liked
                 ? "bg-[#1ed760] text-[#121214] hover:brightness-110"
                 : "border border-white/35 text-white/75 hover:border-white hover:text-white"
             }`}
           >
-            {liked ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : <Plus className="w-3.5 h-3.5 stroke-[2.2]" />}
+            {liked ? <Check className="w-3 h-3 stroke-[3]" /> : <Plus className="w-3 h-3 stroke-[2.2]" />}
           </button>
         </div>
       </div>

@@ -578,6 +578,8 @@ if FRONTEND_DIST_DIR.is_dir():
             raise HTTPException(status_code=404, detail="API route not found")
         target = FRONTEND_DIST_DIR / full_path
         if full_path and target.is_file():
+            if full_path.endswith(".js"):
+                return FileResponse(target, media_type="application/javascript")
             return FileResponse(target)
         index_html = FRONTEND_DIST_DIR / "index.html"
         if index_html.is_file():

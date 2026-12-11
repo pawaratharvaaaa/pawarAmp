@@ -379,7 +379,7 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
               opacity: dragOffset.y < -20 ? Math.max(0.55, 1 + dragOffset.y * 0.003) : 1,
               transition: isSwiping ? "none" : "transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease",
             }}
-            className="relative group w-full max-w-[330px] sm:max-w-[372px] max-h-full aspect-square cursor-pointer active:cursor-grabbing touch-none"
+            className="relative group w-[min(360px,78vw,42dvh)] max-w-full max-h-full aspect-square cursor-pointer active:cursor-grabbing touch-none"
           >
             <div
               ref={albumArtCardRef}
