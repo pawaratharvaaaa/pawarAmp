@@ -4,10 +4,11 @@ A local Poweramp-inspired audiophile music player featuring a 64-bit IEEE-754 au
 
 ## Prerequisites
 
-- **Python 3.12+**
+- **Python 3.12+** (Desktop / Local Web Mode)
 - **Node.js 18+** & **npm**
+- **JDK 17** & **Android SDK 35** (only if building Android APK)
 
-## Setup & Run
+## Setup & Run (Desktop / Local Web)
 
 ```powershell
 # 1. Create and activate Python virtual environment
@@ -26,3 +27,13 @@ cd ..
 ```
 
 Then open `http://127.0.0.1:8765/` in your browser (or launch the desktop window via `Start-AetherAmp.bat`).
+
+## Build Android APK
+
+The `android/` folder packages the exact AetherAmp UI inside a standalone offline Android app powered by **AndroidX Media3 (`ExoPlayer` + `MediaSessionService`)**, hardware Android `Equalizer`/`BassBoost`/`PresetReverb`, native FLAC tag & cover art parsing, `MediaStore` / SAF local music scanning, and system lockscreen/notification media controls:
+
+```powershell
+.\build_apk.ps1
+```
+
+Outputs `AetherAmp.apk` (and `android\app\build\outputs\apk\debug\app-debug.apk`).

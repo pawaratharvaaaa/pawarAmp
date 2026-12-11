@@ -18,3 +18,15 @@ data/
 .DS_Store
 Thumbs.db
 .env
+
+# Android / Gradle Build Artifacts
+android/.gradle/
+android/.kotlin/
+android/build/
+android/*/build/
+android/local.properties
+android/.idea/
+android/*.iml
+android/captures/
+android/*.jks
+android/*.keystore

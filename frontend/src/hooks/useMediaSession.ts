@@ -75,8 +75,11 @@ export function useMediaSession({ track, telemetry, onTransport, onSeek }: UseMe
   durRef.current = telemetry.duration_ms || track?.duration_ms || 0;
   stateRef.current = telemetry.state;
 
-  // Create persistent keep-alive <audio> element + register media notification Service Worker
+  const isAndroid = typeof window !== "undefined" && Boolean((window as unknown as { AetherAndroid?: unknown }).AetherAndroid);
+
+  // Create persistent keep-alive <audio> element + register media notification Service Worker (Desktop/Browser only)
   useEffect(() => {
+    if (isAndroid) return;
     const wavUrl = createSubAudibleWavUrl();
     const audio = new Audio(wavUrl);
     audio.loop = true;
@@ -136,9 +139,9 @@ export function useMediaSession({ track, telemetry, onTransport, onSeek }: UseMe
     };
   }, []);
 
-  // Register MediaSession hardware/OS notification controls once
+  // Register MediaSession hardware/OS notification controls once (Desktop/Browser only)
   useEffect(() => {
-    if (!("mediaSession" in navigator)) return;
+    if (isAndroid || !("mediaSession" in navigator)) return;
     const ms = navigator.mediaSession;
     const safeHandle = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
       try {
@@ -168,8 +171,9 @@ export function useMediaSession({ track, telemetry, onTransport, onSeek }: UseMe
     });
   }, []);
 
-  // Sync keep-alive <audio> + MediaSession playbackState
+  // Sync keep-alive <audio> + MediaSession playbackState (Desktop/Browser only)
   useEffect(() => {
+    if (isAndroid) return;
     const audio = audioRef.current;
     if (audio) {
       if (telemetry.state === "playing") {
@@ -184,9 +188,9 @@ export function useMediaSession({ track, telemetry, onTransport, onSeek }: UseMe
     }
   }, [telemetry.state]);
 
-  // Sync MediaMetadata when track changes
+  // Sync MediaMetadata when track changes (Desktop/Browser only)
   useEffect(() => {
-    if (!track || !("mediaSession" in navigator) || typeof MediaMetadata === "undefined") return;
+    if (isAndroid || !track || !("mediaSession" in navigator) || typeof MediaMetadata === "undefined") return;
     const artUrl = track.artwork_hash ? `${window.location.origin}/api/artwork/${track.artwork_hash}` : undefined;
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title,
@@ -196,9 +200,9 @@ export function useMediaSession({ track, telemetry, onTransport, onSeek }: UseMe
     });
   }, [track]);
 
-  // Sync live timeline position cleanly to OS media scrub bar
+  // Sync live timeline position cleanly to OS media scrub bar (Desktop/Browser only)
   useEffect(() => {
-    if (!track || !("mediaSession" in navigator) || !navigator.mediaSession.setPositionState) return;
+    if (isAndroid || !track || !("mediaSession" in navigator) || !navigator.mediaSession.setPositionState) return;
     const durS = Math.max(0, (telemetry.duration_ms || track.duration_ms || 0) / 1000);
     if (durS <= 0) return;
     const posS = Math.max(0, Math.min(durS, telemetry.position_ms / 1000));
@@ -213,8 +217,9 @@ export function useMediaSession({ track, telemetry, onTransport, onSeek }: UseMe
     }
   }, [track, Math.floor(telemetry.position_ms / 1000), telemetry.duration_ms]);
 
-  // Sync persistent OS toast notification (with action buttons when SW & permission granted)
+  // Sync persistent OS toast notification (Desktop/Browser only; Android Media3 handles lockscreen & tray natively)
   const showTrackNotification = useCallback((t: TrackInfo, state: PlaybackTelemetry["state"]) => {
+    if (isAndroid) return;
     if (typeof window === "undefined" || !("Notification" in window) || Notification.permission !== "granted") {
       return;
     }

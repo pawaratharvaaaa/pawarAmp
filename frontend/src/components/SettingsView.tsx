@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Bell, FolderPlus, Headphones, Monitor, Palette, RotateCcw, Sliders, Trash2 } from "lucide-react";
-import { api } from "../api";
+import { api, isAndroidNative } from "../api";
 import { requestMediaNotificationPermission } from "../hooks/useMediaSession";
 import type {
   AccentMode,
@@ -76,7 +76,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       <section className="p-4 sm:p-5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-4">
         <div className="flex items-center gap-2 text-sm font-bold text-white">
           <Headphones className="w-4 h-4 text-[var(--accent)]" />
-          <h2>Audio Output &amp; Hi-Res Engine (Windows WASAPI / ASIO)</h2>
+          <h2>Audio Output &amp; Hi-Res Engine ({isAndroidNative() ? "Android AudioTrack / Hardware EQ" : "Windows WASAPI / ASIO"})</h2>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -401,24 +401,45 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <Bell className="w-4 h-4 text-[var(--accent)]" />
             <h2>Media Notification &amp; Lock Screen Controls</h2>
           </div>
-          {notifPerm !== "granted" && notifPerm !== "unsupported" && (
+          {isAndroidNative() ? (
             <button
               type="button"
-              onClick={async () => {
-                const res = await requestMediaNotificationPermission();
-                setNotifPerm(res);
+              onClick={() => {
+                window.AetherAndroid?.callAsync("perm_btn", "POST", "/api/android/request-permissions", "{}");
               }}
-              className="px-3 py-1.5 rounded-full bg-[var(--accent)] text-[#0C0D11] text-xs font-bold hover:brightness-110 transition"
+              className="px-3 py-1.5 rounded-full bg-white/[0.08] border border-white/15 text-white text-xs font-semibold hover:bg-white/[0.15] transition"
             >
-              Enable Notification
+              Grant Android Permissions
             </button>
+          ) : (
+            notifPerm !== "granted" &&
+            notifPerm !== "unsupported" && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await requestMediaNotificationPermission();
+                  setNotifPerm(res);
+                }}
+                className="px-3 py-1.5 rounded-full bg-[var(--accent)] text-[#0C0D11] text-xs font-bold hover:brightness-110 transition"
+              >
+                Enable Notification
+              </button>
+            )
           )}
         </div>
         <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/5 cursor-pointer text-xs">
           <div>
             <div className="font-semibold text-white">Now Playing Notification Controls</div>
             <div className="text-[10px] text-[#8E96A8]">
-              Shows Play/Pause/Prev/Next in system media tray &amp; notifications ({notifPerm === "granted" ? "Active" : notifPerm === "denied" ? "Blocked in browser" : "OS Media Session Active"})
+              Shows Play/Pause/Prev/Next in system media tray &amp; notifications (
+              {isAndroidNative()
+                ? "Android Media3 Foreground Service Active"
+                : notifPerm === "granted"
+                  ? "Active"
+                  : notifPerm === "denied"
+                    ? "Blocked in browser"
+                    : "OS Media Session Active"}
+              )
             </div>
           </div>
           <input

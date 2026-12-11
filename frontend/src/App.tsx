@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LayoutGrid, Play, Settings } from "lucide-react";
-import { api } from "./api";
+import { api, isAndroidNative } from "./api";
 import { FullscreenArtOverlay } from "./components/FullscreenArtOverlay";
 import { LibraryView } from "./components/LibraryView";
 import { LyricsOverlay } from "./components/LyricsOverlay";
@@ -232,8 +232,31 @@ export function App() {
     api.getTelemetry().then(setTelemetry);
   }, []);
 
-  // Real-time 30Hz WebSocket telemetry with reconnect
+  // Real-time 30Hz WebSocket telemetry (Desktop) or Native Kotlin Event Push (Android APK)
   useEffect(() => {
+    const applyTel = (tel: PlaybackTelemetry) => {
+      const guard = seekGuardRef.current;
+      if (guard && performance.now() < guard.until) {
+        tel.position_ms = guard.targetMs;
+      }
+      const vGuard = volGuardRef.current;
+      if (vGuard && performance.now() < vGuard.until) {
+        tel.volume = vGuard.targetVol;
+      }
+      setTelemetry(tel);
+    };
+
+    if (isAndroidNative()) {
+      window.__aetherOnTelemetry = applyTel;
+      window.__aetherOnLibraryChanged = () => {
+        setLibraryRefreshKey((k) => k + 1);
+      };
+      return () => {
+        delete window.__aetherOnTelemetry;
+        delete window.__aetherOnLibraryChanged;
+      };
+    }
+
     let ws: WebSocket | null = null;
     let closed = false;
     let timer: number | null = null;
@@ -244,16 +267,7 @@ export function App() {
       ws = new WebSocket(`${proto}//${window.location.host}/ws/telemetry`);
       ws.onmessage = (ev) => {
         try {
-          const tel = JSON.parse(ev.data) as PlaybackTelemetry;
-          const guard = seekGuardRef.current;
-          if (guard && performance.now() < guard.until) {
-            tel.position_ms = guard.targetMs;
-          }
-          const vGuard = volGuardRef.current;
-          if (vGuard && performance.now() < vGuard.until) {
-            tel.volume = vGuard.targetVol;
-          }
-          setTelemetry(tel);
+          applyTel(JSON.parse(ev.data) as PlaybackTelemetry);
         } catch {
           // ignore malformed frame
         }
@@ -271,6 +285,33 @@ export function App() {
       ws?.close();
     };
   }, []);
+
+  // Android Back-Button Handler for overlays/tabs
+  useEffect(() => {
+    if (!isAndroidNative()) return;
+    window.__aetherHandleBack = () => {
+      if (showQueue) {
+        setShowQueue(false);
+        return true;
+      }
+      if (showLyrics) {
+        setShowLyrics(false);
+        return true;
+      }
+      if (showFullscreenArt) {
+        setShowFullscreenArt(false);
+        return true;
+      }
+      if (activeTab !== "player") {
+        setActiveTab("player");
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      delete window.__aetherHandleBack;
+    };
+  }, [showQueue, showLyrics, showFullscreenArt, activeTab]);
 
   // Load full track metadata, 200-bar waveform peaks, and strictly offline lyrics whenever track_id changes
   useEffect(() => {
