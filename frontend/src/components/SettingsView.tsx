@@ -457,24 +457,37 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* Local Music Folders */}
       <section className="p-4 sm:p-5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Sliders className="w-4 h-4 text-[var(--accent)]" />
             <h2>Local Music Folders (100% Offline)</h2>
           </div>
-          <button
-            onClick={async () => {
-              const res = await api.pickLocalFolder();
-              if (!res.cancelled) {
-                loadRoots();
+          <div className="flex items-center gap-2">
+            <button
+              onClick={async () => {
+                await api.restoreRemovedTracks();
                 onLibraryChanged();
-              }
-            }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--accent)] text-[#0C0D11] text-xs font-bold"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-            Add Folder
-          </button>
+              }}
+              title="Restore songs previously removed from app library"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-white/85 text-xs font-medium"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Restore Removed
+            </button>
+            <button
+              onClick={async () => {
+                const res = await api.pickLocalFolder();
+                if (!res.cancelled) {
+                  loadRoots();
+                  onLibraryChanged();
+                }
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[var(--accent)] text-[#0C0D11] text-xs font-bold"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              Add Folder
+            </button>
+          </div>
         </div>
 
         <div className="space-y-1.5 text-xs">

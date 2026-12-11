@@ -241,6 +241,7 @@ async def import_dropped_files(files: list[UploadFile] = File(...)) -> dict[str,
         dest = IMPORTED_AUDIO_DIR / safe_name
         content = await f.read()
         dest.write_bytes(content)
+        db.unexclude_path(str(dest.resolve()))
         saved.append(str(dest))
     res = scanner.scan_directory(str(IMPORTED_AUDIO_DIR))
     return {"imported_files": saved, "scan_result": res}
@@ -307,6 +308,22 @@ def get_track_waveform(track_id: int) -> dict[str, Any]:
 def set_rating(track_id: int, req: RatingRequest) -> dict[str, Any]:
     db.update_rating(track_id, req.rating)
     return {"track_id": track_id, "rating": req.rating}
+
+
+@app.delete("/api/tracks/{track_id}")
+def remove_track_from_library(track_id: int) -> dict[str, Any]:
+    removed = db.remove_track_from_library(track_id)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Track not found")
+    engine.remove_track_id(track_id)
+    return {"status": "removed", "track_id": track_id}
+
+
+@app.post("/api/library/restore-removed")
+def restore_removed_tracks() -> dict[str, Any]:
+    restored = db.clear_excluded_tracks()
+    res = rescan_all_roots()
+    return {"restored": restored, **res}
 
 
 @app.get("/api/artwork/{artwork_hash}")

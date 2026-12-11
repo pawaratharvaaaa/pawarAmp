@@ -153,6 +153,10 @@ export const api = {
     return reqJson<TrackInfo[]>(`/api/library/tracks?${sp.toString()}`);
   },
   getTrack: (id: number) => reqJson<TrackInfo>(`/api/tracks/${id}`),
+  removeTrackFromLibrary: (id: number) =>
+    reqJson<{ status: string; track_id: number }>(`/api/tracks/${id}`, { method: "DELETE" }),
+  restoreRemovedTracks: () =>
+    reqJson<{ restored: number }>("/api/library/restore-removed", { method: "POST" }),
   getWaveform: (id: number) => reqJson<{ track_id: number; peaks: number[] }>(`/api/tracks/${id}/waveform`),
   setRating: (id: number, rating: number) =>
     reqJson<{ track_id: number; rating: number }>(`/api/tracks/${id}/rating`, {

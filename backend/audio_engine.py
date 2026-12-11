@@ -580,6 +580,17 @@ class PowerampAudioEngine:
             self._preload_next_decoder()
         return True
 
+    def remove_track_id(self, track_id: int) -> bool:
+        """Remove all queue occurrences of a deleted library track without touching storage files."""
+        removed_any = False
+        with self._ctrl_lock:
+            while track_id in self._play_order:
+                idx = self._play_order.index(track_id)
+                self.remove_queue_index(idx)
+                removed_any = True
+            self._queue_ids = [tid for tid in self._queue_ids if tid != track_id]
+        return removed_any
+
     def clear_upcoming_queue(self) -> None:
         with self._ctrl_lock:
             if 0 <= self._order_cursor < len(self._play_order):

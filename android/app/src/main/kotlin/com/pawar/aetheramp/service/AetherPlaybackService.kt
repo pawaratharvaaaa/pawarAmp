@@ -1,26 +1,51 @@
 package com.pawar.aetheramp.service
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.util.LruCache
 import androidx.annotation.OptIn
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.core.graphics.drawable.IconCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
+import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaStyleNotificationHelper
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.ListenableFuture
 import com.pawar.aetheramp.MainActivity
+import com.pawar.aetheramp.R
 import com.pawar.aetheramp.data.LibraryDatabase
 import com.pawar.aetheramp.dsp.AndroidDspController
 import com.pawar.aetheramp.media.AudioMetadataExtractor
@@ -33,7 +58,10 @@ import com.pawar.aetheramp.model.TrackData
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -44,6 +72,11 @@ import kotlin.math.sin
 class AetherPlaybackService : MediaSessionService() {
 
     companion object {
+        const val NOTIF_CHANNEL_ID = "aetheramp_playback_channel"
+        const val NOTIF_ID = 1042
+        const val ACTION_APP_IN_USE = "com.pawar.aetheramp.action.APP_IN_USE"
+        const val ACTION_APP_STOPPED = "com.pawar.aetheramp.action.APP_STOPPED"
+
         @Volatile
         var instance: AetherPlaybackService? = null
             private set
@@ -51,10 +84,15 @@ class AetherPlaybackService : MediaSessionService() {
         @Volatile
         var telemetryListener: ((PlaybackTelemetryData) -> Unit)? = null
 
-        fun ensureStarted(context: Context) {
-            if (instance == null) {
-                val intent = Intent(context.applicationContext, AetherPlaybackService::class.java)
-                context.applicationContext.startService(intent)
+        fun ensureStarted(context: Context, appInUse: Boolean = true) {
+            val intent = Intent(context.applicationContext, AetherPlaybackService::class.java).apply {
+                action = if (appInUse) ACTION_APP_IN_USE else null
+            }
+            if (instance == null || appInUse) {
+                try {
+                    context.applicationContext.startService(intent)
+                } catch (_: Exception) {
+                }
             }
         }
     }
@@ -69,6 +107,7 @@ class AetherPlaybackService : MediaSessionService() {
     val dspController = AndroidDspController()
 
     private lateinit var player: ExoPlayer
+    private lateinit var pendingActivity: PendingIntent
     private var mediaSession: MediaSession? = null
 
     private val queueLock = Any()
@@ -81,6 +120,13 @@ class AetherPlaybackService : MediaSessionService() {
     private var currentLyricsDoc: LyricsDocData? = null
     private var spectrumTick: Int = 0
     private val ioExecutor = Executors.newSingleThreadExecutor()
+
+    @Volatile
+    private var appInUse: Boolean = true
+
+    private val bitmapCache = LruCache<String, Bitmap>(12)
+    private val themeColorCache = LruCache<String, Int>(24)
+    private val loadingArtworkKeys = mutableSetOf<String>()
 
     private val telemetryRunnable = object : Runnable {
         override fun run() {
@@ -105,6 +151,8 @@ class AetherPlaybackService : MediaSessionService() {
         db = LibraryDatabase.getInstance(this)
         extractor = AudioMetadataExtractor(this)
         lyricsResolver = LyricsResolver(this, extractor)
+        createNotificationChannel()
+        setMediaNotificationProvider(AetherMediaNotificationProvider())
 
         // Hydrate saved DSP & output configs
         db.getState("dsp_config")?.let { raw ->
@@ -135,9 +183,21 @@ class AetherPlaybackService : MediaSessionService() {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         ensureTelemetryLoop(isPlaying)
                         telemetryListener?.invoke(getTelemetrySync())
+                        triggerNotificationRefresh()
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
+                        telemetryListener?.invoke(getTelemetrySync())
+                        if (playbackState == Player.STATE_READY) {
+                            triggerNotificationRefresh()
+                        }
+                    }
+
+                    override fun onPositionDiscontinuity(
+                        oldPosition: Player.PositionInfo,
+                        newPosition: Player.PositionInfo,
+                        reason: Int,
+                    ) {
                         telemetryListener?.invoke(getTelemetrySync())
                     }
 
@@ -153,8 +213,11 @@ class AetherPlaybackService : MediaSessionService() {
                                 null
                             }
                         }
-                        transitioned?.let { loadTrackMetaAsync(it) }
+                        transitioned?.let {
+                            loadTrackMetaAsync(it, countPlay = this@apply.isPlaying)
+                        }
                         telemetryListener?.invoke(getTelemetrySync())
+                        triggerNotificationRefresh()
                     }
 
                     override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -166,7 +229,7 @@ class AetherPlaybackService : MediaSessionService() {
         dspController.attachAudioSession(player.audioSessionId)
 
         val launchIntent = Intent(this, MainActivity::class.java)
-        val pendingActivity = PendingIntent.getActivity(
+        pendingActivity = PendingIntent.getActivity(
             this,
             1001,
             launchIntent,
@@ -175,15 +238,53 @@ class AetherPlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(pendingActivity)
+            .setBitmapLoader(AetherBitmapLoader())
+            .setPeriodicPositionUpdateEnabled(true)
+            .setShowPlayButtonIfPlaybackIsSuppressed(true)
             .build()
 
+        restoreLastQueueIfIdle()
         mainHandler.post(telemetryRunnable)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_APP_IN_USE -> setAppInUse(true)
+            ACTION_APP_STOPPED -> setAppInUse(false)
+        }
+        return super.onStartCommand(intent, flags, startId)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        val shouldShow = player.isPlaying || (appInUse && synchronized(queueLock) { queueTracks.isNotEmpty() })
+        if (!shouldShow) {
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } catch (_: Exception) {}
+            try {
+                NotificationManagerCompat.from(this).cancel(NOTIF_ID)
+            } catch (_: Exception) {}
+            return
+        }
+        if (!canPostNotifications() && !player.isPlaying) {
+            return
+        }
+        try {
+            super.onUpdateNotification(session, startInForegroundRequired || player.isPlaying)
+        } catch (_: SecurityException) {
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
+        appInUse = false
         if (!player.playWhenReady || player.mediaItemCount == 0) {
+            try {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                NotificationManagerCompat.from(this).cancel(NOTIF_ID)
+            } catch (_: Exception) {}
             stopSelf()
         }
     }
@@ -201,6 +302,364 @@ class AetherPlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
+    fun setAppInUse(inUse: Boolean) {
+        appInUse = inUse
+        if (inUse) {
+            restoreLastQueueIfIdle()
+        }
+        mainHandler.post { triggerNotificationRefresh() }
+    }
+
+    fun syncLibraryReady() {
+        restoreLastQueueIfIdle()
+    }
+
+    fun triggerNotificationRefresh() {
+        val sess = mediaSession ?: return
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            onUpdateNotification(sess, player.isPlaying)
+        } else {
+            mainHandler.post {
+                mediaSession?.let { s -> onUpdateNotification(s, player.isPlaying) }
+            }
+        }
+    }
+
+    private fun canPostNotifications(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val ch = NotificationChannel(
+                NOTIF_CHANNEL_ID,
+                "AetherAmp Now Playing",
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = "Interactive song controls, timeline scrubber, and dynamic song theme"
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                setSound(null, null)
+                enableVibration(false)
+            }
+            nm.createNotificationChannel(ch)
+        }
+    }
+
+    private fun parseHexColor(hex: String?, fallback: Int): Int {
+        if (hex.isNullOrBlank()) return fallback
+        return try {
+            Color.parseColor(hex)
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
+    private fun buildArtworkKey(t: TrackData?): String {
+        if (t == null) return "default_theme"
+        return t.artworkHash?.takeIf { it.isNotBlank() }
+            ?: "synth_${t.dominantColor}_${t.secondaryColor}"
+    }
+
+    private fun computeSongNotificationColor(bmp: Bitmap?, t: TrackData?): Int {
+        val baseColor = run {
+            var chosen = parseHexColor(t?.dominantColor, Color.rgb(36, 44, 62))
+            if (bmp != null && !bmp.isRecycled) {
+                var rSum = 0L
+                var gSum = 0L
+                var bSum = 0L
+                var count = 0
+                val stepX = max(1, bmp.width / 8)
+                val stepY = max(1, bmp.height / 8)
+                var y = stepY / 2
+                while (y < bmp.height) {
+                    var x = stepX / 2
+                    while (x < bmp.width) {
+                        val px = bmp.getPixel(x, y)
+                        val r = Color.red(px)
+                        val g = Color.green(px)
+                        val b = Color.blue(px)
+                        if (r + g + b in 45..700) {
+                            rSum += r
+                            gSum += g
+                            bSum += b
+                            count++
+                        }
+                        x += stepX
+                    }
+                    y += stepY
+                }
+                if (count > 0) {
+                    chosen = Color.rgb((rSum / count).toInt(), (gSum / count).toInt(), (bSum / count).toInt())
+                }
+            }
+            chosen
+        }
+        val hsv = FloatArray(3)
+        Color.colorToHSV(baseColor, hsv)
+        if (hsv[1] > 0.08f) {
+            hsv[1] = max(0.32f, min(0.72f, hsv[1] * 0.95f))
+        }
+        hsv[2] = max(0.22f, min(0.36f, hsv[2].coerceIn(0.18f, 0.40f)))
+        return Color.HSVToColor(hsv)
+    }
+
+    private fun buildThemeGradientBitmap(domHex: String?, secHex: String?): Bitmap {
+        val size = 256
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val c1 = parseHexColor(domHex, 0xFFFF9E2C.toInt())
+        val c2 = parseHexColor(secHex, 0xFF38BDF8.toInt())
+        val dark1 = Color.rgb(
+            (Color.red(c1) * 0.42f + 12).toInt().coerceIn(0, 255),
+            (Color.green(c1) * 0.42f + 14).toInt().coerceIn(0, 255),
+            (Color.blue(c1) * 0.42f + 20).toInt().coerceIn(0, 255),
+        )
+        val dark2 = Color.rgb(
+            (Color.red(c2) * 0.35f + 10).toInt().coerceIn(0, 255),
+            (Color.green(c2) * 0.35f + 12).toInt().coerceIn(0, 255),
+            (Color.blue(c2) * 0.35f + 18).toInt().coerceIn(0, 255),
+        )
+        val gradPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(0f, 0f, size.toFloat(), size.toFloat(), dark1, dark2, Shader.TileMode.CLAMP)
+        }
+        canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), gradPaint)
+
+        val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 6f
+            color = Color.argb(145, Color.red(c1), Color.green(c1), Color.blue(c1))
+        }
+        canvas.drawCircle(size / 2f, size / 2f, size * 0.28f, ringPaint)
+        val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.argb(200, Color.red(c1), Color.green(c1), Color.blue(c1))
+        }
+        canvas.drawCircle(size / 2f, size / 2f, size * 0.08f, corePaint)
+        return bmp
+    }
+
+    private fun decodeArtworkFileScaled(file: File): Bitmap? {
+        return try {
+            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+            var sample = 1
+            while (opts.outWidth / sample > 384 || opts.outHeight / sample > 384) {
+                sample *= 2
+            }
+            BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply { inSampleSize = sample },
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun loadOrSynthesizeBitmap(hash: String?, domHex: String?, secHex: String?): Bitmap {
+        val key = hash?.takeIf { it.isNotBlank() } ?: "synth_${domHex ?: ""}_${secHex ?: ""}"
+        synchronized(bitmapCache) {
+            bitmapCache.get(key)?.let { if (!it.isRecycled) return it }
+        }
+        val decoded = hash?.let { extractor.getArtworkFile(it) }?.let { decodeArtworkFileScaled(it) }
+        val bmp = decoded ?: buildThemeGradientBitmap(domHex, secHex)
+        synchronized(bitmapCache) {
+            bitmapCache.put(key, bmp)
+        }
+        return bmp
+    }
+
+    private inner class AsyncBitmapFuture(
+        executor: Executor,
+        loader: () -> Bitmap,
+    ) : FutureTask<Bitmap>(Callable { loader() }), ListenableFuture<Bitmap> {
+        private val listeners = mutableListOf<Pair<Runnable, Executor>>()
+        @Volatile
+        private var finished = false
+
+        init {
+            executor.execute { run() }
+        }
+
+        override fun done() {
+            val pending: List<Pair<Runnable, Executor>>
+            synchronized(listeners) {
+                finished = true
+                pending = listeners.toList()
+                listeners.clear()
+            }
+            pending.forEach { (r, ex) ->
+                try { ex.execute(r) } catch (_: Exception) {}
+            }
+        }
+
+        override fun addListener(listener: Runnable, executor: Executor) {
+            var runNow = false
+            synchronized(listeners) {
+                if (finished) runNow = true else listeners += (listener to executor)
+            }
+            if (runNow) {
+                try { executor.execute(listener) } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private inner class AetherBitmapLoader : BitmapLoader {
+        override fun supportsMimeType(mimeType: String): Boolean = mimeType.startsWith("image/")
+
+        override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
+            return AsyncBitmapFuture(ioExecutor) {
+                BitmapFactory.decodeByteArray(data, 0, data.size)
+                    ?: buildThemeGradientBitmap(null, null)
+            }
+        }
+
+        override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
+            return AsyncBitmapFuture(ioExecutor) {
+                when (uri.scheme) {
+                    "aether" -> loadOrSynthesizeBitmap(
+                        null,
+                        uri.getQueryParameter("dom"),
+                        uri.getQueryParameter("sec"),
+                    )
+                    "file" -> {
+                        val f = uri.path?.let { File(it) }
+                        val bmp = if (f != null && f.isFile) decodeArtworkFileScaled(f) else null
+                        bmp ?: buildThemeGradientBitmap(null, null)
+                    }
+                    else -> buildThemeGradientBitmap(null, null)
+                }
+            }
+        }
+    }
+
+    private inner class AetherMediaNotificationProvider : MediaNotification.Provider {
+        override fun createNotification(
+            mediaSession: MediaSession,
+            mediaButtonPreferences: ImmutableList<CommandButton>,
+            actionFactory: MediaNotification.ActionFactory,
+            onNotificationChangedCallback: MediaNotification.Provider.Callback,
+        ): MediaNotification {
+            val curTrack = synchronized(queueLock) { queueTracks.getOrNull(currentIndex) }
+            val artKey = buildArtworkKey(curTrack)
+            val cachedBmp = synchronized(bitmapCache) { bitmapCache.get(artKey) }?.takeIf { !it.isRecycled }
+            val bmp = cachedBmp ?: buildThemeGradientBitmap(curTrack?.dominantColor, curTrack?.secondaryColor)
+
+            if (cachedBmp == null && curTrack?.artworkHash != null) {
+                val shouldFetch = synchronized(loadingArtworkKeys) { loadingArtworkKeys.add(artKey) }
+                if (shouldFetch) {
+                    ioExecutor.execute {
+                        try {
+                            val loaded = loadOrSynthesizeBitmap(
+                                curTrack.artworkHash,
+                                curTrack.dominantColor,
+                                curTrack.secondaryColor,
+                            )
+                            val themeCol = computeSongNotificationColor(loaded, curTrack)
+                            synchronized(themeColorCache) { themeColorCache.put(artKey, themeCol) }
+                            mainHandler.post {
+                                val stillSame = synchronized(queueLock) {
+                                    buildArtworkKey(queueTracks.getOrNull(currentIndex)) == artKey
+                                }
+                                if (stillSame) {
+                                    onNotificationChangedCallback.onNotificationChanged(
+                                        buildMediaNotification(mediaSession, actionFactory, curTrack, loaded, themeCol),
+                                    )
+                                }
+                            }
+                        } finally {
+                            synchronized(loadingArtworkKeys) { loadingArtworkKeys.remove(artKey) }
+                        }
+                    }
+                }
+            }
+
+            val themeColor = synchronized(themeColorCache) { themeColorCache.get(artKey) }
+                ?: computeSongNotificationColor(bmp, curTrack).also { col ->
+                    if (cachedBmp != null) {
+                        synchronized(themeColorCache) { themeColorCache.put(artKey, col) }
+                    }
+                }
+
+            return buildMediaNotification(mediaSession, actionFactory, curTrack, bmp, themeColor)
+        }
+
+        private fun buildMediaNotification(
+            mediaSession: MediaSession,
+            actionFactory: MediaNotification.ActionFactory,
+            curTrack: TrackData?,
+            artworkBmp: Bitmap,
+            themeColor: Int,
+        ): MediaNotification {
+            val meta = mediaSession.player.mediaMetadata
+            val isPlaying = mediaSession.player.isPlaying
+            val title = curTrack?.title ?: meta.title ?: "AetherAmp"
+            val artist = curTrack?.artist ?: meta.artist ?: "Local Music Player"
+            val subText = if (curTrack != null) {
+                val khz = if (curTrack.sampleRate > 0) String.format("%.1f kHz", curTrack.sampleRate / 1000.0) else ""
+                listOfNotNull(curTrack.codec.ifBlank { null }, khz.ifBlank { null }, curTrack.album.ifBlank { null })
+                    .take(2)
+                    .joinToString(" • ")
+            } else {
+                meta.albumTitle?.toString()
+            }
+
+            val prevAction = actionFactory.createMediaAction(
+                mediaSession,
+                IconCompat.createWithResource(this@AetherPlaybackService, R.drawable.ic_notif_prev),
+                "Previous",
+                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            )
+            val playPauseAction = actionFactory.createMediaAction(
+                mediaSession,
+                IconCompat.createWithResource(
+                    this@AetherPlaybackService,
+                    if (isPlaying) R.drawable.ic_notif_pause else R.drawable.ic_notif_play,
+                ),
+                if (isPlaying) "Pause" else "Play",
+                Player.COMMAND_PLAY_PAUSE,
+            )
+            val nextAction = actionFactory.createMediaAction(
+                mediaSession,
+                IconCompat.createWithResource(this@AetherPlaybackService, R.drawable.ic_notif_next),
+                "Next",
+                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            )
+
+            val builder = NotificationCompat.Builder(this@AetherPlaybackService, NOTIF_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_aetheramp)
+                .setContentTitle(title)
+                .setContentText(artist)
+                .setSubText(subText)
+                .setLargeIcon(artworkBmp)
+                .setColor(themeColor)
+                .setColorized(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .setSilent(true)
+                .setOngoing(isPlaying)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+                .setContentIntent(pendingActivity)
+                .addAction(prevAction)
+                .addAction(playPauseAction)
+                .addAction(nextAction)
+                .setStyle(
+                    MediaStyleNotificationHelper.MediaStyle(mediaSession)
+                        .setShowActionsInCompactView(0, 1, 2),
+                )
+
+            return MediaNotification(NOTIF_ID, builder.build())
+        }
+
+        override fun handleCustomCommand(session: MediaSession, action: String, extras: Bundle): Boolean = false
+    }
+
     private fun perceptualGain(v: Double): Float {
         val c = v.coerceIn(0.0, 1.0)
         return if (c <= 0.001) 0f else c.pow(1.6).toFloat()
@@ -212,17 +671,23 @@ class AetherPlaybackService : MediaSessionService() {
         } else {
             Uri.fromFile(File(t.filePath))
         }
+        val artUri = t.artworkHash?.let { extractor.getArtworkFile(it) }?.let { Uri.fromFile(it) }
+            ?: Uri.Builder()
+                .scheme("aether")
+                .authority("theme")
+                .appendQueryParameter("dom", t.dominantColor)
+                .appendQueryParameter("sec", t.secondaryColor)
+                .build()
+
         val metaBuilder = MediaMetadata.Builder()
             .setTitle(t.title)
             .setArtist(t.artist)
             .setAlbumTitle(t.album)
             .setIsPlayable(true)
             .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
-
-        t.artworkHash?.let { hash ->
-            extractor.getArtworkFile(hash)?.let { artFile ->
-                metaBuilder.setArtworkUri(Uri.fromFile(artFile))
-            }
+            .setArtworkUri(artUri)
+        if (t.durationMs > 0L) {
+            metaBuilder.setDurationMs(t.durationMs)
         }
 
         return MediaItem.Builder()
@@ -232,8 +697,98 @@ class AetherPlaybackService : MediaSessionService() {
             .build()
     }
 
+    private fun restoreLastQueueIfIdle() {
+        val alreadyLoaded = synchronized(queueLock) { queueTracks.isNotEmpty() }
+        if (alreadyLoaded) return
+        ioExecutor.execute {
+            val tracks = db.listTracks(sortBy = "title")
+            if (tracks.isEmpty()) return@execute
+            val lastId = db.getState("last_track_id")?.toLongOrNull()
+            val idx = if (lastId != null) {
+                tracks.indexOfFirst { it.id == lastId }.takeIf { it >= 0 } ?: 0
+            } else {
+                0
+            }
+            val items = tracks.map { toMediaItem(it) }
+            mainHandler.post {
+                val canSet = synchronized(queueLock) {
+                    if (queueTracks.isNotEmpty()) {
+                        false
+                    } else {
+                        queueTracks.clear()
+                        queueTracks.addAll(tracks)
+                        currentIndex = idx
+                        currentLyricsDoc = null
+                        true
+                    }
+                }
+                if (canSet) {
+                    player.playWhenReady = false
+                    player.setMediaItems(items, idx, 0L)
+                    player.prepare()
+                    loadTrackMetaAsync(tracks[idx], countPlay = false)
+                    telemetryListener?.invoke(getTelemetrySync())
+                    triggerNotificationRefresh()
+                }
+            }
+        }
+    }
+
+    fun removeTrackById(trackId: Long) {
+        var newCur: TrackData? = null
+        runOnMainSync {
+            val removedIndices = mutableListOf<Int>()
+            var hitCurrent = false
+            val wasPlaying = player.isPlaying
+            synchronized(queueLock) {
+                for (i in queueTracks.indices.reversed()) {
+                    if (queueTracks[i].id == trackId) {
+                        removedIndices += i
+                    }
+                }
+                if (removedIndices.isEmpty()) return@synchronized
+                for (idx in removedIndices) {
+                    queueTracks.removeAt(idx)
+                    if (idx < player.mediaItemCount) {
+                        player.removeMediaItem(idx)
+                    }
+                    when {
+                        queueTracks.isEmpty() -> {
+                            currentIndex = -1
+                            currentLyricsDoc = null
+                        }
+                        idx < currentIndex -> currentIndex--
+                        idx == currentIndex -> {
+                            hitCurrent = true
+                            currentIndex = currentIndex.coerceIn(0, queueTracks.lastIndex)
+                            currentLyricsDoc = null
+                        }
+                    }
+                }
+                newCur = queueTracks.getOrNull(currentIndex)
+            }
+            if (removedIndices.isNotEmpty()) {
+                if (queueTracks.isEmpty()) {
+                    player.stop()
+                    player.clearMediaItems()
+                } else if (hitCurrent) {
+                    player.seekTo(currentIndex, 0L)
+                    if (wasPlaying) player.play()
+                }
+                telemetryListener?.invoke(getTelemetrySync())
+                triggerNotificationRefresh()
+            }
+        }
+        newCur?.let { loadTrackMetaAsync(it, countPlay = false) }
+    }
+
     private fun loadTrackMetaAsync(t: TrackData, countPlay: Boolean = true) {
         ioExecutor.execute {
+            try { db.setState("last_track_id", t.id.toString()) } catch (_: Exception) {}
+            val bmp = loadOrSynthesizeBitmap(t.artworkHash, t.dominantColor, t.secondaryColor)
+            val col = computeSongNotificationColor(bmp, t)
+            synchronized(themeColorCache) { themeColorCache.put(buildArtworkKey(t), col) }
+
             val doc = lyricsResolver.resolveOffline(t.id, t.filePath, t.artist, t.title, t.lyricsOffsetMs)
             if (countPlay) {
                 try { db.incrementPlayCount(t.id) } catch (_: Exception) {}
@@ -243,6 +798,7 @@ class AetherPlaybackService : MediaSessionService() {
                     currentLyricsDoc = doc
                 }
             }
+            mainHandler.post { triggerNotificationRefresh() }
         }
     }
 

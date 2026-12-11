@@ -415,6 +415,24 @@ export function App() {
     notifyQueueAction(`Added to Queue • ${t.title}`);
   };
 
+  const handleRemoveFromLibrary = async (t: TrackInfo) => {
+    try {
+      await api.removeTrackFromLibrary(t.id);
+      const tel = await api.getTelemetry();
+      setTelemetry(tel);
+      if (tel.track_id) {
+        api.getTrack(tel.track_id).then(setTrack).catch(() => {});
+      } else {
+        setTrack(null);
+      }
+      setLibraryRefreshKey((k) => k + 1);
+      notifyQueueAction(`Removed from app library • ${t.title}`);
+    } catch {
+      notifyQueueAction("Could not remove track from library");
+      setLibraryRefreshKey((k) => k + 1);
+    }
+  };
+
   const updateLookAndFeel = (patch: Partial<LookAndFeelSettings>) => {
     setLookAndFeel((prev) => {
       const next = { ...prev, ...patch };
@@ -588,6 +606,7 @@ export function App() {
                   onPlayQueue={(ids, idx) => api.playQueue(ids, idx).then(setTelemetry)}
                   onPlayNext={handlePlayNext}
                   onAddToQueue={handleAddToQueue}
+                  onRemoveTrack={handleRemoveFromLibrary}
                   onLibraryChanged={() => setLibraryRefreshKey((k) => k + 1)}
                 />
               )}
@@ -646,6 +665,7 @@ export function App() {
                 }}
                 onPlayNext={handlePlayNext}
                 onAddToQueue={handleAddToQueue}
+                onRemoveTrack={handleRemoveFromLibrary}
                 onLibraryChanged={() => setLibraryRefreshKey((k) => k + 1)}
               />
             )}

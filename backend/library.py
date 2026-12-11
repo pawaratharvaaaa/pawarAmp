@@ -354,6 +354,8 @@ class LibraryScanner:
                 audio_p = Path(st["file_path"])
                 cue_referenced_audio.add(str(audio_p.resolve()))
                 virtual_key = f"{audio_p.resolve()}#cue:{st['track_number']}"
+                if self.db.is_path_excluded(virtual_key):
+                    continue
                 valid_paths.add(virtual_key)
                 base_meta = self._inspect_audio_file(audio_p, fid)
                 if base_meta:
@@ -378,7 +380,7 @@ class LibraryScanner:
         pending_files: list[tuple[Path, int]] = []
         for p, fid in audio_files:
             rp = str(p.resolve())
-            if rp in cue_referenced_audio:
+            if rp in cue_referenced_audio or self.db.is_path_excluded(rp):
                 continue
             valid_paths.add(rp)
             mtime_ns = p.stat().st_mtime_ns

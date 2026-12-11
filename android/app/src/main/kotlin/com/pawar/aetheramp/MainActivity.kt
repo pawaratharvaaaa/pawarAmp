@@ -79,6 +79,12 @@ class MainActivity : AppCompatActivity() {
             if (results[audioPerm] == true || hasAudioPermission()) {
                 scanDeviceAudioInBackground()
             }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                results[Manifest.permission.POST_NOTIFICATIONS] == true
+            ) {
+                AetherPlaybackService.instance?.setAppInUse(true)
+                AetherPlaybackService.instance?.triggerNotificationRefresh()
+            }
         }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -90,7 +96,7 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = Color.parseColor("#0C0D11")
 
         extractor = AudioMetadataExtractor(this)
-        AetherPlaybackService.ensureStarted(this)
+        AetherPlaybackService.ensureStarted(this, appInUse = true)
 
         val rootContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0C0D11"))
@@ -264,26 +270,37 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun requestNeededPermissions(force: Boolean) {
+        val prefs = getPreferences(MODE_PRIVATE)
         val needed = mutableListOf<String>()
         val audioPerm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Manifest.permission.READ_MEDIA_AUDIO
         } else {
             Manifest.permission.READ_EXTERNAL_STORAGE
         }
-        if (ContextCompat.checkSelfPermission(this, audioPerm) != PackageManager.PERMISSION_GRANTED) {
+        val audioMissing = ContextCompat.checkSelfPermission(this, audioPerm) != PackageManager.PERMISSION_GRANTED
+        if (audioMissing && (force || !prefs.getBoolean("asked_perms", false))) {
             needed += audioPerm
+            prefs.edit().putBoolean("asked_perms", true).apply()
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            val notifMissing = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            if (notifMissing && (force || !prefs.getBoolean("asked_notif_v2", false))) {
                 needed += Manifest.permission.POST_NOTIFICATIONS
+                prefs.edit().putBoolean("asked_notif_v2", true).apply()
             }
         }
-        if (needed.isNotEmpty() && (force || !getPreferences(MODE_PRIVATE).getBoolean("asked_perms", false))) {
-            getPreferences(MODE_PRIVATE).edit().putBoolean("asked_perms", true).apply()
+        if (needed.isNotEmpty()) {
             permissionsLauncher.launch(needed.toTypedArray())
-        } else if (hasAudioPermission() && !initialMediaScanned) {
+        }
+        if (hasAudioPermission() && !initialMediaScanned) {
             scanDeviceAudioInBackground()
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AetherPlaybackService.ensureStarted(this, appInUse = true)
+        AetherPlaybackService.instance?.setAppInUse(true)
     }
 
     private fun scanDeviceAudioInBackground() {
@@ -292,6 +309,7 @@ class MainActivity : AppCompatActivity() {
             val db = LibraryDatabase.getInstance(applicationContext)
             val scanner = AndroidLibraryScanner(applicationContext, db, extractor)
             scanner.scanMediaStore()
+            AetherPlaybackService.instance?.syncLibraryReady()
             bridge.notifyLibraryChanged()
         }
     }
@@ -299,6 +317,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (isFinishing) {
             AetherPlaybackService.telemetryListener = null
+            AetherPlaybackService.instance?.setAppInUse(false)
         }
         super.onDestroy()
     }

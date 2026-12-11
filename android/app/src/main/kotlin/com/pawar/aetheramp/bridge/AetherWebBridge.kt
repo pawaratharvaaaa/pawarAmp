@@ -141,6 +141,13 @@ class AetherWebBridge(
                 res.toString()
             }
 
+            path == "/api/library/restore-removed" && method == "POST" -> {
+                val cleared = db.clearExcludedTracks()
+                val res = scanner.rescanAllRoots()
+                notifyLibraryChanged()
+                JSONObject().put("restored", cleared).put("scan_result", res).toString()
+            }
+
             path == "/api/library/roots" && method == "GET" -> db.listRootFolders().toString()
 
             path.startsWith("/api/library/roots/") && method == "DELETE" -> {
@@ -152,6 +159,7 @@ class AetherWebBridge(
             path == "/api/library/import-begin" && method == "POST" -> {
                 val safeName = File(body.optString("filename", "track.bin")).name
                 val dest = File(importedDir, safeName)
+                db.unexcludePath(dest.absolutePath, safeName)
                 importStreams.remove(safeName)?.close()
                 importStreams[safeName] = FileOutputStream(dest, false)
                 JSONObject().put("status", "ready").toString()
@@ -206,6 +214,19 @@ class AetherWebBridge(
                 val rating = body.optInt("rating", 0)
                 db.updateRating(tid, rating)
                 JSONObject().put("track_id", tid).put("rating", rating).toString()
+            }
+
+            path.startsWith("/api/tracks/") && method == "DELETE" -> {
+                val tid = path.removePrefix("/api/tracks/").toLongOrNull() ?: 0L
+                val removed = db.removeTrackFromLibrary(tid)
+                if (removed != null) {
+                    AetherPlaybackService.instance?.removeTrackById(tid)
+                    notifyLibraryChanged()
+                }
+                JSONObject()
+                    .put("status", if (removed != null) "removed" else "not_found")
+                    .put("track_id", tid)
+                    .toString()
             }
 
             path.startsWith("/api/tracks/") -> {

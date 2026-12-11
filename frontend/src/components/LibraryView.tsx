@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Disc3, FolderPlus, ListPlus, ListStart, Play, RefreshCw, Search, Upload, X } from "lucide-react";
+import { Disc3, FolderPlus, ListPlus, ListStart, Play, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { api, formatTimeMs } from "../api";
 import type { TrackInfo } from "../types";
 
@@ -11,6 +11,7 @@ interface LibraryViewProps {
   onPlayQueue: (trackIds: number[], startIndex: number) => void;
   onPlayNext: (track: TrackInfo) => void;
   onAddToQueue: (track: TrackInfo) => void;
+  onRemoveTrack?: (track: TrackInfo) => Promise<void> | void;
   onLibraryChanged: () => void;
 }
 
@@ -22,6 +23,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onPlayQueue,
   onPlayNext,
   onAddToQueue,
+  onRemoveTrack,
   onLibraryChanged,
 }) => {
   const [searchQuery, setSearchQuery] = useState("");
@@ -223,7 +225,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       </div>
                     )}
 
-                    {/* Play Next & Add to Queue Action Pill */}
+                    {/* Play Next, Add to Queue & Remove from App Library Pill */}
                     <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-full bg-black/70 backdrop-blur-md border border-white/10 p-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
                       <button
                         type="button"
@@ -249,6 +251,21 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                       >
                         <ListPlus className="w-3.5 h-3.5" />
                       </button>
+                      {onRemoveTrack && (
+                        <button
+                          type="button"
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            setTracks((prev) => prev.filter((item) => item.id !== t.id));
+                            await onRemoveTrack(t);
+                          }}
+                          title="Remove from App Library (keeps file on device)"
+                          aria-label={`Remove ${t.title} from App Library`}
+                          className="p-1.5 rounded-full text-white/75 hover:text-rose-400 hover:bg-rose-500/15 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
 
                     {/* Subtle Play Hover / Active Indicator */}

@@ -265,6 +265,12 @@ class LibraryDatabase:
                     key TEXT PRIMARY KEY,
                     value_json TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS excluded_tracks (
+                    id INTEGER PRIMARY KEY,
+                    file_path TEXT NOT NULL UNIQUE,
+                    created_at INTEGER NOT NULL DEFAULT 0
+                );
                 """
             )
             for preset in BUILTIN_PRESETS:
@@ -388,6 +394,43 @@ class LibraryDatabase:
         with self._lock:
             row = self._conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
             return dict(row) if row else None
+
+    def is_path_excluded(self, file_path: str) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT 1 FROM excluded_tracks WHERE file_path = ? LIMIT 1",
+                (file_path,),
+            ).fetchone()
+            return row is not None
+
+    def unexclude_path(self, file_path: str) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM excluded_tracks WHERE file_path = ?", (file_path,))
+            self._conn.commit()
+
+    def clear_excluded_tracks(self) -> int:
+        with self._lock:
+            cur = self._conn.execute("DELETE FROM excluded_tracks")
+            self._conn.commit()
+            return int(cur.rowcount or 0)
+
+    def remove_track_from_library(self, track_id: int) -> Optional[dict[str, Any]]:
+        """Remove a song from AetherAmp's library only; never deletes the audio file from disk."""
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM tracks WHERE id = ?", (track_id,)).fetchone()
+            if not row:
+                return None
+            track = dict(row)
+            self._conn.execute(
+                "INSERT OR REPLACE INTO excluded_tracks(file_path, created_at) VALUES (?, ?)",
+                (track["file_path"], int(time.time())),
+            )
+            self._conn.execute("DELETE FROM tracks WHERE id = ?", (track_id,))
+            last_row = self._conn.execute("SELECT value_json FROM app_state WHERE key = 'last_track_id'").fetchone()
+            if last_row and str(last_row["value_json"]).strip() == str(track_id):
+                self._conn.execute("DELETE FROM app_state WHERE key = 'last_track_id'")
+            self._conn.commit()
+            return track
 
     def list_tracks(
         self,

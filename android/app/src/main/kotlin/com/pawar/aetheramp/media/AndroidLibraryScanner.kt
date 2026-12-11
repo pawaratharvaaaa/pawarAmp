@@ -75,6 +75,9 @@ class AndroidLibraryScanner(
                     val contentUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cursor.getLong(idCol)).toString()
                     val usableFile = rawDataPath?.takeIf { File(it).let { f -> f.isFile && f.canRead() } }
                     val filePathOrUri = usableFile ?: contentUri
+                    val fileSize = cursor.getLong(sizeCol)
+
+                    if (db.isPathOrNameExcluded(filePathOrUri, fileSize)) continue
 
                     val parentFile = usableFile?.let { File(it).parentFile }
                     val folderPath = parentFile?.absolutePath ?: "device://media-store"
@@ -83,9 +86,10 @@ class AndroidLibraryScanner(
 
                     val track = extractor.inspectTrack(filePathOrUri, folderId, dispName)
                     val fixedTrack = if (track.durationMs <= 0L && dur > 0L) track.copy(durationMs = dur) else track
+                    if (db.isTrackExcluded(fixedTrack, fileSize)) continue
                     db.upsertTrack(
                         fixedTrack,
-                        fileSize = cursor.getLong(sizeCol),
+                        fileSize = fileSize,
                         mtimeNs = cursor.getLong(modCol) * 1_000_000_000L,
                     )
                     scanned++
@@ -114,15 +118,20 @@ class AndroidLibraryScanner(
             if (file.isFile) {
                 val ext = file.extension.lowercase(Locale.ROOT)
                 if (ext in supportedExt) {
-                    val parent = file.parentFile ?: dir
-                    val fId = if (parent.absolutePath == dir.absolutePath) {
-                        rootFolderId
-                    } else {
-                        db.getOrCreateFolder(parent.absolutePath, parent.name, isRoot = false)
+                    val fileSize = file.length()
+                    if (!db.isPathOrNameExcluded(file.absolutePath, fileSize)) {
+                        val parent = file.parentFile ?: dir
+                        val fId = if (parent.absolutePath == dir.absolutePath) {
+                            rootFolderId
+                        } else {
+                            db.getOrCreateFolder(parent.absolutePath, parent.name, isRoot = false)
+                        }
+                        val track = extractor.inspectTrack(file.absolutePath, fId, file.name)
+                        if (!db.isTrackExcluded(track, fileSize)) {
+                            db.upsertTrack(track, fileSize, file.lastModified() * 1_000_000L)
+                            scanned++
+                        }
                     }
-                    val track = extractor.inspectTrack(file.absolutePath, fId, file.name)
-                    db.upsertTrack(track, file.length(), file.lastModified() * 1_000_000L)
-                    scanned++
                 }
             }
         }
@@ -145,9 +154,14 @@ class AndroidLibraryScanner(
                     val name = child.name ?: continue
                     val ext = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
                     if (ext in supportedExt) {
-                        val track = extractor.inspectTrack(child.uri.toString(), rootFolderId, name)
-                        db.upsertTrack(track, child.length(), child.lastModified() * 1_000_000L)
-                        count++
+                        val childLen = child.length()
+                        if (!db.isPathOrNameExcluded(child.uri.toString(), childLen)) {
+                            val track = extractor.inspectTrack(child.uri.toString(), rootFolderId, name)
+                            if (!db.isTrackExcluded(track, childLen)) {
+                                db.upsertTrack(track, childLen, child.lastModified() * 1_000_000L)
+                                count++
+                            }
+                        }
                     } else if (ext == "lrc" || ext == "elrc" || ext == "txt") {
                         // Cache sidecar lyric file locally so offline lyrics lookup matches SAF folders cleanly
                         try {
