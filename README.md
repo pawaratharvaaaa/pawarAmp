@@ -26,7 +26,15 @@ cd ..
 .\.venv\Scripts\python.exe launch_aetheramp.py --port 8765
 ```
 
-Then open `http://127.0.0.1:8765/` in your browser (or launch the desktop window via `Start-AetherAmp.bat`).
+Then open `http://127.0.0.1:8765/` in your browser (or launch the desktop window via `Start-AetherAmp.bat` or standalone `AetherAmp.exe`).
+
+## Build Windows Standalone EXE
+
+```powershell
+.\build_exe.ps1
+```
+
+Outputs `AetherAmp.exe` (windowed desktop WebView2 + embedded Python/WASAPI audio engine).
 
 ## Build Android APK
 

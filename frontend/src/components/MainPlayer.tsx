@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlignLeft,
   ChevronDown,
@@ -90,7 +90,22 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
   const [isSwiping, setIsSwiping] = useState(false);
   const [showSignalPath, setShowSignalPath] = useState(false);
   const [showTrackMenu, setShowTrackMenu] = useState(false);
+  const [coverEnterPhase, setCoverEnterPhase] = useState(false);
+  const prevTrackIdRef = useRef<number | null>(track?.id ?? null);
+  const swipeDirRef = useRef<-1 | 0 | 1>(0);
   const pointerStartRef = useRef<{ x: number; y: number; t: number; pointerId: number; startedOnArt: boolean } | null>(null);
+
+  useEffect(() => {
+    const curId = track?.id ?? null;
+    if (curId === prevTrackIdRef.current) return;
+    prevTrackIdRef.current = curId;
+    setCoverEnterPhase(true);
+    const t = window.setTimeout(() => {
+      swipeDirRef.current = 0;
+      setCoverEnterPhase(false);
+    }, 220);
+    return () => clearTimeout(t);
+  }, [track?.id]);
   const albumArtCardRef = useRef<HTMLDivElement>(null);
   const holdTimerRef = useRef<number | null>(null);
   const holdIntervalRef = useRef<number | null>(null);
@@ -209,8 +224,9 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
       onOpenLibrary();
       return;
     }
-    // Swipe Left / Right -> switch tracks
-    if ((Math.abs(dx) > 46 || (Math.abs(dx) > 20 && vx > 0.35)) && Math.abs(dx) >= Math.abs(dy) * 0.85) {
+    // Swipe Left / Right -> switch tracks cleanly with directional slide
+    if ((Math.abs(dx) > 42 || (Math.abs(dx) > 18 && vx > 0.32)) && Math.abs(dx) >= Math.abs(dy) * 0.85) {
+      swipeDirRef.current = dx < 0 ? 1 : -1;
       if (dx < 0) onTransport("next");
       else onTransport("prev-force");
     }
@@ -373,20 +389,20 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
         {track ? (
           <div
             style={{
-              transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.02}deg) scale(${
-                dragOffset.y < -15 ? Math.max(0.92, 1 + dragOffset.y * 0.0005) : 1
+              transform: `translate3d(${dragOffset.x || (coverEnterPhase ? swipeDirRef.current * 24 : 0)}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.018}deg) scale(${
+                coverEnterPhase ? 0.965 : dragOffset.y < -15 ? Math.max(0.93, 1 + dragOffset.y * 0.0005) : 1
               })`,
-              opacity: dragOffset.y < -20 ? Math.max(0.55, 1 + dragOffset.y * 0.003) : 1,
-              transition: isSwiping ? "none" : "transform 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease",
+              opacity: coverEnterPhase ? 0.65 : dragOffset.y < -20 ? Math.max(0.55, 1 + dragOffset.y * 0.003) : 1,
+              transition: isSwiping ? "none" : "transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease",
             }}
-            className="relative group w-[min(360px,78vw,42dvh)] max-w-full max-h-full aspect-square cursor-pointer active:cursor-grabbing touch-none"
+            className="relative group w-[min(360px,78vw,40dvh)] max-w-full max-h-full aspect-square cursor-pointer active:cursor-grabbing touch-none will-change-transform"
           >
             <div
               ref={albumArtCardRef}
               style={
                 lookAndFeel.coverGlow
                   ? {
-                      boxShadow: "0 30px 88px -12px rgba(0,0,0,0.88), 0 0 64px -16px var(--accent)",
+                      boxShadow: "0 24px 64px -12px rgba(0,0,0,0.85), 0 0 54px -16px var(--accent)",
                     }
                   : undefined
               }
@@ -396,14 +412,15 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
                   : lookAndFeel.coverShape === "sharp"
                     ? "rounded-md"
                     : "rounded-[20px]"
-              } overflow-hidden bg-[#13161E] shadow-[0_32px_84px_-12px_rgba(0,0,0,0.85)] ring-1 ring-white/[0.09] flex items-center justify-center transition-[border-radius,box-shadow] duration-300`}
+              } overflow-hidden bg-[#13161E] shadow-[0_28px_72px_-12px_rgba(0,0,0,0.85)] ring-1 ring-white/[0.09] flex items-center justify-center transition-[border-radius] duration-200`}
             >
               {track.artwork_hash ? (
                 <img
                   src={`/api/artwork/${track.artwork_hash}`}
                   alt={`${track.album} cover`}
+                  decoding="async"
                   draggable={false}
-                  className="w-full h-full object-cover transition-opacity duration-300"
+                  className="w-full h-full object-cover"
                 />
               ) : (
                 <div className="flex flex-col items-center justify-center gap-3 text-white/30">

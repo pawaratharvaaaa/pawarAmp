@@ -4,6 +4,8 @@ venv/
 **/__pycache__/
 *.py[cod]
 *.egg-info/
+build/
+dist/
 
 # Frontend Dependencies & Build Artifacts
 frontend/node_modules/

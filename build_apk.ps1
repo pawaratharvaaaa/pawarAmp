@@ -8,10 +8,13 @@ $Root = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 Write-Host "1/3 Building React + Vite frontend bundle..."
 Push-Location (Join-Path $Root "frontend")
-$env:NODE_OPTIONS = "--dns-result-order=ipv4first"
-npm run build
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-Pop-Location
+try {
+    $env:NODE_OPTIONS = "--dns-result-order=ipv4first"
+    npm run build
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} finally {
+    Pop-Location
+}
 
 Write-Host "2/3 Syncing web assets into Android APK assets/www..."
 $WwwDir = Join-Path $Root "android\app\src\main\assets\www"
@@ -21,10 +24,13 @@ Copy-Item (Join-Path $Root "frontend\dist\*") $WwwDir -Recurse -Force
 
 Write-Host "3/3 Building Android APK ($Variant)..."
 Push-Location (Join-Path $Root "android")
-$GradleTask = if ($Variant -eq "release") { "assembleRelease" } else { "assembleDebug" }
-.\gradlew.bat $GradleTask --no-daemon
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-Pop-Location
+try {
+    $GradleTask = if ($Variant -eq "release") { "assembleRelease" } else { "assembleDebug" }
+    .\gradlew.bat $GradleTask --no-daemon
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} finally {
+    Pop-Location
+}
 
 $OutApk = Join-Path $Root "android\app\build\outputs\apk\$Variant\app-$Variant.apk"
 if (Test-Path $OutApk) {

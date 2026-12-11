@@ -1,12 +1,34 @@
 from __future__ import annotations
 
 import argparse
+import multiprocessing
+import os
 import socket
 import sys
 import threading
 import time
 import webbrowser
 from pathlib import Path
+
+
+def _ensure_stdio() -> None:
+    """In windowed PyInstaller EXEs, sys.stdout/stderr are None; bind safely before third-party imports."""
+    if sys.stdout is None or sys.stderr is None:
+        try:
+            exe_data = Path(sys.executable).resolve().parent / "data"
+            base = exe_data if exe_data.is_dir() else Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "AetherAmp" / "data"
+            base.mkdir(parents=True, exist_ok=True)
+            fh = open(base / "aetheramp.log", "a", encoding="utf-8", buffering=1)
+        except Exception:
+            fh = open(os.devnull, "w", encoding="utf-8")
+        if sys.stdout is None:
+            sys.stdout = fh
+        if sys.stderr is None:
+            sys.stderr = fh
+
+
+multiprocessing.freeze_support()
+_ensure_stdio()
 
 import uvicorn
 
@@ -47,7 +69,7 @@ def main() -> None:
     port = _find_free_port(args.port)
     url = f"http://{'127.0.0.1' if args.host == '0.0.0.0' else args.host}:{port}"
 
-    config = uvicorn.Config(app, host=args.host, port=port, log_level="warning")
+    config = uvicorn.Config(app, host=args.host, port=port, log_level="warning", log_config=None)
     server = uvicorn.Server(config)
     srv_thread = threading.Thread(target=server.run, daemon=True)
     srv_thread.start()
@@ -80,6 +102,7 @@ def main() -> None:
             )
             webview.start()
             server.should_exit = True
+            srv_thread.join(timeout=2.0)
             return
         except Exception as exc:
             print(f"WebView2 window unavailable ({exc}); opening default browser at {url}...")

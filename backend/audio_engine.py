@@ -122,8 +122,12 @@ def list_audio_devices() -> list[AudioDeviceInfo]:
     try:
         hostapis = sd.query_hostapis()
         all_devs = sd.query_devices()
-        default_out_idx = sd.default.device[1] if isinstance(sd.default.device, (list, tuple)) else sd.default.device
-    except Exception:
+        raw_def = sd.default.device
+        raw_out = raw_def[1] if hasattr(raw_def, "__getitem__") else raw_def
+        default_out_idx = int(raw_out) if raw_out is not None else -1
+    except Exception as exc:
+        import sys
+        print(f"[AetherAmp] list_audio_devices failed: {exc!r}", file=sys.stderr)
         return devices
 
     for idx, dev in enumerate(all_devs):

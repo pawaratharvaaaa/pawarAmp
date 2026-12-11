@@ -212,7 +212,7 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
         onPointerMove={handleHeaderPointerMove}
         onPointerUp={handleHeaderPointerEnd}
         onPointerCancel={handleHeaderPointerEnd}
-        className={`relative z-10 flex items-center justify-between gap-2 px-5 sm:px-8 pt-3.5 pb-2 transition-all duration-300 touch-none ${
+        className={`relative z-10 flex items-center justify-between gap-2 px-5 sm:px-8 pt-3.5 pb-2 transition-opacity duration-200 touch-none ${
           playingFocus ? "opacity-75 hover:opacity-100 focus-within:opacity-100" : ""
         }`}
       >
@@ -350,12 +350,12 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
 
               const useBlur = lookAndFeel.lyricsBlurFocus;
               const stateStyle = !lyrics.synced
-                ? "text-white/90 blur-none"
+                ? "text-white/90"
                 : isActive
-                  ? "text-white blur-none drop-shadow-[0_2px_18px_rgba(255,255,255,0.22)]"
+                  ? "text-white md:blur-none drop-shadow-[0_2px_16px_rgba(255,255,255,0.22)]"
                   : isPast
-                    ? `${useBlur ? (dist <= 1 ? "blur-[1.3px]" : "blur-[2.2px]") : "blur-none"} text-white/30 hover:blur-none hover:text-white/95`
-                    : `${useBlur ? (dist <= 1 ? "blur-[1px]" : "blur-[1.8px]") : "blur-none"} text-white/62 hover:blur-none hover:text-white/95`;
+                    ? `${useBlur ? (dist <= 1 ? "md:blur-[1.2px]" : "md:blur-[2px]") : ""} text-white/35 md:hover:blur-none hover:text-white/95`
+                    : `${useBlur ? (dist <= 1 ? "md:blur-[0.9px]" : "md:blur-[1.6px]") : ""} text-white/62 md:hover:blur-none hover:text-white/95`;
 
               return (
                 <button
@@ -374,7 +374,7 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
                     fontSize: `clamp(21px, 5.8vw, ${lookAndFeel.lyricsFontSize}px)`,
                     textShadow: "0 2px 14px rgba(0, 0, 0, 0.55)",
                   }}
-                  className={`w-full max-w-full break-words font-bold tracking-[-0.015em] leading-[1.22] transition-all duration-300 ease-out ${
+                  className={`w-full max-w-full break-words font-bold tracking-[-0.015em] leading-[1.22] transition-[opacity,color] duration-200 ease-out ${
                     lookAndFeel.lyricsAlign === "center" ? "text-center" : "text-left"
                   } ${canSeek ? "cursor-pointer" : "cursor-default"} ${stateStyle}`}
                 >

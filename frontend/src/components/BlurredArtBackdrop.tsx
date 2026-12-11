@@ -26,11 +26,12 @@ export const BlurredArtBackdrop: React.FC<BlurredArtBackdropProps> = ({
         <img
           src={`/api/artwork/${artworkHash}`}
           alt=""
+          decoding="async"
           draggable={false}
           style={{
             filter: `blur(${blurPx}px) saturate(${saturate}) brightness(${brightness})`,
           }}
-          className="w-full h-full object-cover scale-[1.12] will-change-transform transition-all duration-700 ease-out"
+          className="w-full h-full object-cover scale-[1.12] transform-gpu will-change-[opacity] transition-opacity duration-300 ease-out"
         />
       ) : (
         <div

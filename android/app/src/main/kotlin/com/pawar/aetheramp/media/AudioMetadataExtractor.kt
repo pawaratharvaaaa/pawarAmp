@@ -20,6 +20,7 @@ import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -379,8 +380,8 @@ class AudioMetadataExtractor(private val context: Context) {
             val peaks = DoubleArray(barCount)
             val counts = IntArray(barCount)
             val info = MediaCodec.BufferInfo()
-            val samplePoints = 64
-            val deadlineNs = System.nanoTime() + 1_800_000_000L // max 1.8s budget so large scans never stall UI
+            val samplePoints = 36
+            val deadlineNs = System.nanoTime() + 850_000_000L // crisp <850ms budget so switching tracks stays instant
 
             for (step in 0 until samplePoints) {
                 if (System.nanoTime() > deadlineNs) break
@@ -444,10 +445,10 @@ class AudioMetadataExtractor(private val context: Context) {
             }
             val maxPeak = result.maxOrNull()?.coerceAtLeast(0.05) ?: 1.0
             List(barCount) { idx ->
-                val v = (result[idx] / maxPeak).coerceIn(0.08, 1.0)
-                // Add tiny organic variation across neighboring interpolated bars
-                val micro = 0.92 + 0.08 * sin(idx * 0.7)
-                (v * micro).coerceIn(0.08, 1.0)
+                val norm = (result[idx] / maxPeak).coerceIn(0.05, 1.0)
+                val micro = 0.90 + 0.10 * abs(sin(idx * 0.7))
+                val scaled = (norm * micro).pow(0.78)
+                kotlin.math.round(24.0 + scaled * 231.0).coerceIn(24.0, 255.0)
             }
         } catch (_: Exception) {
             fallbackWaveform(pathOrUri, barCount)
@@ -461,8 +462,8 @@ class AudioMetadataExtractor(private val context: Context) {
         val h = seedStr.hashCode()
         return List(count) { i ->
             val phase = (i * 0.22) + (abs(h) % 100) * 0.07
-            val amp = 0.35 + 0.45 * abs(sin(phase)) + 0.15 * abs(sin(phase * 2.3))
-            amp.coerceIn(0.12, 0.98)
+            val amp = 0.28 + 0.50 * abs(sin(phase)) + 0.18 * abs(sin(phase * 2.3))
+            kotlin.math.round(28.0 + amp.coerceIn(0.0, 1.0) * 220.0)
         }
     }
 

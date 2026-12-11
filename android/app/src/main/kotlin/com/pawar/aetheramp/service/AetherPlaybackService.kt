@@ -33,6 +33,7 @@ import com.pawar.aetheramp.model.TrackData
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -79,12 +80,21 @@ class AetherPlaybackService : MediaSessionService() {
     private var outputConfig: OutputConfigData = OutputConfigData()
     private var currentLyricsDoc: LyricsDocData? = null
     private var spectrumTick: Int = 0
+    private val ioExecutor = Executors.newSingleThreadExecutor()
 
     private val telemetryRunnable = object : Runnable {
         override fun run() {
-            telemetryListener?.invoke(getTelemetrySync())
-            val interval = if (player.isPlaying) 50L else 250L
-            mainHandler.postDelayed(this, interval)
+            if (player.isPlaying) {
+                telemetryListener?.invoke(getTelemetrySync())
+                mainHandler.postDelayed(this, 100L)
+            }
+        }
+    }
+
+    private fun ensureTelemetryLoop(playing: Boolean) {
+        mainHandler.removeCallbacks(telemetryRunnable)
+        if (playing) {
+            mainHandler.postDelayed(telemetryRunnable, 100L)
         }
     }
 
@@ -123,6 +133,7 @@ class AetherPlaybackService : MediaSessionService() {
                 this.volume = perceptualGain(this@AetherPlaybackService.volume)
                 addListener(object : Player.Listener {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        ensureTelemetryLoop(isPlaying)
                         telemetryListener?.invoke(getTelemetrySync())
                     }
 
@@ -131,14 +142,18 @@ class AetherPlaybackService : MediaSessionService() {
                     }
 
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        val transitioned: TrackData?
                         synchronized(queueLock) {
                             val idx = this@apply.currentMediaItemIndex
-                            if (idx in queueTracks.indices) {
+                            transitioned = if (idx in queueTracks.indices) {
                                 currentIndex = idx
-                                reloadLyricsLocked(queueTracks[idx])
-                                db.incrementPlayCount(queueTracks[idx].id)
+                                currentLyricsDoc = null
+                                queueTracks[idx]
+                            } else {
+                                null
                             }
                         }
+                        transitioned?.let { loadTrackMetaAsync(it) }
                         telemetryListener?.invoke(getTelemetrySync())
                     }
 
@@ -175,6 +190,7 @@ class AetherPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(telemetryRunnable)
+        ioExecutor.shutdownNow()
         dspController.releaseEffects()
         mediaSession?.run {
             player.release()
@@ -205,10 +221,7 @@ class AetherPlaybackService : MediaSessionService() {
 
         t.artworkHash?.let { hash ->
             extractor.getArtworkFile(hash)?.let { artFile ->
-                try {
-                    val bytes = artFile.readBytes()
-                    metaBuilder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-                } catch (_: Exception) {}
+                metaBuilder.setArtworkUri(Uri.fromFile(artFile))
             }
         }
 
@@ -219,22 +232,30 @@ class AetherPlaybackService : MediaSessionService() {
             .build()
     }
 
-    private fun reloadLyricsLocked(t: TrackData?) {
-        if (t == null) {
-            currentLyricsDoc = null
-            return
+    private fun loadTrackMetaAsync(t: TrackData, countPlay: Boolean = true) {
+        ioExecutor.execute {
+            val doc = lyricsResolver.resolveOffline(t.id, t.filePath, t.artist, t.title, t.lyricsOffsetMs)
+            if (countPlay) {
+                try { db.incrementPlayCount(t.id) } catch (_: Exception) {}
+            }
+            synchronized(queueLock) {
+                if (queueTracks.getOrNull(currentIndex)?.id == t.id) {
+                    currentLyricsDoc = doc
+                }
+            }
         }
-        currentLyricsDoc = lyricsResolver.resolveOffline(t.id, t.filePath, t.artist, t.title, t.lyricsOffsetMs)
     }
 
     fun reloadCurrentLyrics() {
-        synchronized(queueLock) {
-            val t = queueTracks.getOrNull(currentIndex)
-            if (t != null) {
-                val fresh = db.getTrack(t.id) ?: t
+        val t = synchronized(queueLock) {
+            queueTracks.getOrNull(currentIndex)?.let { cur ->
+                val fresh = db.getTrack(cur.id) ?: cur
                 queueTracks[currentIndex] = fresh
-                reloadLyricsLocked(fresh)
+                fresh
             }
+        }
+        if (t != null) {
+            loadTrackMetaAsync(t, countPlay = false)
         }
     }
 
@@ -255,47 +276,50 @@ class AetherPlaybackService : MediaSessionService() {
         if (tracks.isEmpty()) return getTelemetry()
         val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
 
+        val target = tracks[safeIdx]
+        val items = tracks.map { toMediaItem(it) }
         runOnMainSync {
             synchronized(queueLock) {
                 queueTracks.clear()
                 queueTracks.addAll(tracks)
                 currentIndex = safeIdx
-                reloadLyricsLocked(queueTracks[safeIdx])
-                db.incrementPlayCount(queueTracks[safeIdx].id)
+                currentLyricsDoc = null
             }
-            val items = tracks.map { toMediaItem(it) }
             player.setMediaItems(items, safeIdx, 0L)
             player.prepare()
             player.play()
         }
+        loadTrackMetaAsync(target, countPlay = true)
         return getTelemetry()
     }
 
     fun enqueueTrack(trackId: Long, playNext: Boolean): Boolean {
         val t = db.getTrack(trackId) ?: return false
         var addedPlayImmediately = false
+        val item = toMediaItem(t)
         runOnMainSync {
             synchronized(queueLock) {
                 if (queueTracks.isEmpty()) {
                     queueTracks.add(t)
                     currentIndex = 0
-                    reloadLyricsLocked(t)
+                    currentLyricsDoc = null
                     addedPlayImmediately = true
                 } else if (playNext) {
                     val insertAt = (currentIndex + 1).coerceIn(0, queueTracks.size)
                     queueTracks.add(insertAt, t)
-                    player.addMediaItem(insertAt, toMediaItem(t))
+                    player.addMediaItem(insertAt, item)
                 } else {
                     queueTracks.add(t)
-                    player.addMediaItem(toMediaItem(t))
+                    player.addMediaItem(item)
                 }
             }
             if (addedPlayImmediately) {
-                player.setMediaItems(listOf(toMediaItem(t)), 0, 0L)
+                player.setMediaItems(listOf(item), 0, 0L)
                 player.prepare()
                 player.play()
             }
         }
+        if (addedPlayImmediately) loadTrackMetaAsync(t, countPlay = true)
         return true
     }
 
@@ -321,24 +345,26 @@ class AetherPlaybackService : MediaSessionService() {
     }
 
     fun jumpQueueIndex(index: Int): Boolean {
-        var ok = false
+        var picked: TrackData? = null
         runOnMainSync {
             synchronized(queueLock) {
                 if (index !in queueTracks.indices) return@synchronized
                 currentIndex = index
-                reloadLyricsLocked(queueTracks[index])
-                ok = true
+                currentLyricsDoc = null
+                picked = queueTracks[index]
             }
-            if (ok) {
+            if (picked != null) {
                 player.seekTo(index, 0L)
                 player.play()
             }
         }
-        return ok
+        picked?.let { loadTrackMetaAsync(it, countPlay = true) }
+        return picked != null
     }
 
     fun removeQueueIndex(index: Int): Boolean {
         var ok = false
+        var newCur: TrackData? = null
         runOnMainSync {
             synchronized(queueLock) {
                 if (index !in queueTracks.indices) return@synchronized
@@ -352,12 +378,14 @@ class AetherPlaybackService : MediaSessionService() {
                     index < currentIndex -> currentIndex--
                     index == currentIndex -> {
                         currentIndex = currentIndex.coerceIn(0, queueTracks.lastIndex)
-                        reloadLyricsLocked(queueTracks[currentIndex])
+                        currentLyricsDoc = null
+                        newCur = queueTracks[currentIndex]
                     }
                 }
                 ok = true
             }
         }
+        newCur?.let { loadTrackMetaAsync(it, countPlay = false) }
         return ok
     }
 

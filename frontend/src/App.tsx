@@ -493,8 +493,13 @@ export function App() {
           <img
             src={bgArtUrl}
             alt=""
-            style={{ filter: `blur(${Math.max(54, lookAndFeel.blurIntensity)}px) saturate(1.4) brightness(0.68)` }}
-            className="w-full h-full object-cover scale-125 opacity-65 transition-all duration-700 ease-out"
+            decoding="async"
+            style={{
+              filter: `blur(${
+                isWide ? lookAndFeel.blurIntensity : Math.min(26, Math.round(lookAndFeel.blurIntensity * 0.55))
+              }px) saturate(1.3) brightness(0.7)`,
+            }}
+            className="w-full h-full object-cover scale-[1.14] opacity-65 transform-gpu will-change-[opacity] transition-opacity duration-300 ease-out"
           />
         ) : (
           <div

@@ -3,6 +3,7 @@ package com.pawar.aetheramp.media
 import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import com.pawar.aetheramp.data.LibraryDatabase
@@ -15,12 +16,16 @@ class AndroidLibraryScanner(
     private val db: LibraryDatabase,
     private val extractor: AudioMetadataExtractor,
 ) {
+    companion object {
+        private val scanLock = Any()
+    }
+
     private val supportedExt = setOf("flac", "mp3", "m4a", "aac", "wav", "ogg", "opus", "alac", "aiff", "wv", "dsf")
 
-    fun scanMediaStore(): JSONObject {
+    fun scanMediaStore(): JSONObject = synchronized(scanLock) {
         var added = 0
         var scanned = 0
-        val projection = arrayOf(
+        val cols = mutableListOf(
             MediaStore.Audio.Media._ID,
             MediaStore.Audio.Media.DISPLAY_NAME,
             MediaStore.Audio.Media.TITLE,
@@ -30,12 +35,20 @@ class AndroidLibraryScanner(
             MediaStore.Audio.Media.DATE_MODIFIED,
             MediaStore.Audio.Media.IS_MUSIC,
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            cols += MediaStore.Audio.Media.IS_PENDING
+        }
 
         try {
+            val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                "${MediaStore.Audio.Media.IS_PENDING} = 0"
+            } else {
+                null
+            }
             context.contentResolver.query(
                 MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                projection,
-                null,
+                cols.toTypedArray(),
+                selection,
                 null,
                 "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC",
             )?.use { cursor ->
@@ -52,6 +65,7 @@ class AndroidLibraryScanner(
                     val dur = cursor.getLong(durCol)
                     val isMusic = if (isMusicCol >= 0) cursor.getInt(isMusicCol) == 1 else true
                     if (!isMusic && dur < 15_000L) continue
+                    if (dur in 1..2999L) continue
 
                     val dispName = cursor.getString(nameCol) ?: cursor.getString(titleCol) ?: "Unknown Track"
                     val ext = dispName.substringAfterLast('.', "").lowercase(Locale.ROOT)
@@ -88,10 +102,11 @@ class AndroidLibraryScanner(
             added += res.optInt("scanned_tracks", 0)
         }
 
-        return JSONObject().put("scanned_tracks", scanned).put("imported_or_found", added)
+        db.purgeDuplicateTracks()
+        JSONObject().put("scanned_tracks", scanned).put("imported_or_found", added)
     }
 
-    fun scanLocalDirectory(dir: File, isRoot: Boolean = true): JSONObject {
+    fun scanLocalDirectory(dir: File, isRoot: Boolean = true): JSONObject = synchronized(scanLock) {
         if (!dir.isDirectory) return JSONObject().put("scanned_tracks", 0)
         val rootFolderId = db.getOrCreateFolder(dir.absolutePath, dir.name.ifBlank { "Music" }, isRoot = isRoot)
         var scanned = 0
@@ -114,7 +129,7 @@ class AndroidLibraryScanner(
         return JSONObject().put("scanned_tracks", scanned).put("folder_id", rootFolderId)
     }
 
-    fun scanDocumentTree(treeUri: Uri): JSONObject {
+    fun scanDocumentTree(treeUri: Uri): JSONObject = synchronized(scanLock) {
         val docRoot = DocumentFile.fromTreeUri(context, treeUri)
             ?: return JSONObject().put("scanned_tracks", 0)
         val rootName = docRoot.name ?: "Selected Folder"

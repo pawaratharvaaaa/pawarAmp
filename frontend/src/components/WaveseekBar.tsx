@@ -112,34 +112,54 @@ export const WaveseekBar: React.FC<WaveseekBarProps> = ({
       return;
     }
 
-    const bars = peaks.length > 0 ? peaks : Array.from({ length: 160 }, (_, i) => 45 + ((i * 29) % 140));
-    const barCount = bars.length;
+    const rawBars = peaks.length > 0 ? peaks : Array.from({ length: 160 }, (_, i) => 55 + ((i * 29) % 165));
+    const maxRaw = rawBars.reduce((m, v) => (v > m ? v : m), 0);
+    const scaleDiv = maxRaw <= 1.5 ? 1 : 255;
+
+    // Adapt bar count cleanly to container width so mobile & PC both get crisp rounded bars with clean gaps
+    const targetCount = Math.max(48, Math.min(rawBars.length, Math.floor(w / (compact ? 3.8 : 4.2))));
+    const sampled: number[] = [];
+    for (let i = 0; i < targetCount; i++) {
+      const start = Math.floor((i * rawBars.length) / targetCount);
+      const end = Math.max(start + 1, Math.floor(((i + 1) * rawBars.length) / targetCount));
+      let peak = 0;
+      for (let j = start; j < end; j++) {
+        if (rawBars[j] > peak) peak = rawBars[j];
+      }
+      sampled.push(peak / scaleDiv);
+    }
+
+    const barCount = sampled.length;
     const step = w / barCount;
-    const barW = Math.max(1.2, step * 0.62);
+    const barW = Math.max(1.8, Math.min(4.2, step * 0.58));
+    const vPad = compact ? 6 : 8;
 
     for (let i = 0; i < barCount; i++) {
       const x = i * step + (step - barW) * 0.5;
-      const amp = Math.max(0.08, Math.min(1.0, bars[i] / 255));
-      const barH = Math.max(3, amp * (h - 6));
+      const norm = Math.max(0, Math.min(1, sampled[i]));
+      const amp = 0.16 + Math.pow(norm, 0.78) * 0.84;
+      const barH = Math.max(compact ? 4 : 6, amp * (h - vPad));
       const isPlayed = x + barW * 0.5 <= playX;
 
-      ctx.fillStyle = isPlayed ? resolvedAccent : "rgba(245, 247, 250, 0.24)";
+      ctx.fillStyle = isPlayed ? resolvedAccent : "rgba(245, 247, 250, 0.25)";
 
       if (styleMode === "centered") {
         const y = (h - barH) * 0.5;
         ctx.beginPath();
-        ctx.roundRect(x, y, barW, barH, Math.min(2, barW * 0.5));
+        ctx.roundRect(x, y, barW, barH, Math.min(2.5, barW * 0.5));
         ctx.fill();
       } else {
         const y = h - barH - 2;
         ctx.beginPath();
-        ctx.roundRect(x, y, barW, barH, Math.min(2, barW * 0.5));
+        ctx.roundRect(x, y, barW, barH, Math.min(2.5, barW * 0.5));
         ctx.fill();
       }
     }
 
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(Math.max(0, Math.min(w - 2, playX - 1)), 2, 2, h - 4);
+    ctx.beginPath();
+    ctx.roundRect(Math.max(0, Math.min(w - 2.5, playX - 1.25)), 2, 2.5, h - 4, 1.25);
+    ctx.fill();
   }, [peaks, progress, styleMode, accentColor, compact]);
 
   useEffect(() => {
@@ -224,7 +244,7 @@ export const WaveseekBar: React.FC<WaveseekBarProps> = ({
         if (e.key === "ArrowRight") commitSeek(Math.min(durationMs, displayMs + 5000));
         if (e.key === "ArrowLeft") commitSeek(Math.max(0, displayMs - 5000));
       }}
-      className={`relative w-full ${compact ? "h-8" : "h-14"} cursor-pointer touch-none select-none flex items-center`}
+      className={`relative w-full ${compact ? "h-10" : "h-16"} cursor-pointer touch-none select-none flex items-center`}
     >
       <canvas ref={canvasRef} className="w-full h-full block pointer-events-none" />
       {hoverMs !== null && !compact && durationMs > 0 && (

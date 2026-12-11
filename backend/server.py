@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 import threading
 from pathlib import Path
 from typing import Any, Optional
@@ -21,11 +22,25 @@ from .lyrics import resolve_lyrics_offline, save_lrc_offset_to_file, save_sideca
 from .models import DspConfig, EqBand, EqFilterType, EqPreset, OutputConfig, PlaybackTelemetry, RepeatMode, ShuffleMode
 
 APP_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = APP_ROOT / "data"
+BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", APP_ROOT))
+
+
+def _resolve_data_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        exe_data = Path(sys.executable).resolve().parent / "data"
+        if exe_data.is_dir():
+            return exe_data
+        local_base = Path(os.environ.get("LOCALAPPDATA", str(Path.home())))
+        return local_base / "AetherAmp" / "data"
+    return APP_ROOT / "data"
+
+
+DATA_DIR = _resolve_data_dir()
+DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "aetheramp.db"
 ARTWORK_CACHE_DIR = DATA_DIR / "artwork"
 IMPORTED_AUDIO_DIR = DATA_DIR / "imported_tracks"
-FRONTEND_DIST_DIR = APP_ROOT / "frontend" / "dist"
+FRONTEND_DIST_DIR = BUNDLE_ROOT / "frontend" / "dist"
 
 
 class ScanRequest(BaseModel):
