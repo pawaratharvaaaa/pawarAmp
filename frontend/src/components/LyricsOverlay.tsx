@@ -83,6 +83,9 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
   const resumeTimerRef = useRef<number | null>(null);
   const [showPrefs, setShowPrefs] = useState(false);
   const [hoveredLineIdx, setHoveredLineIdx] = useState<number | null>(null);
+  const [pillHidden, setPillHidden] = useState(false);
+  const pillHideTimerRef = useRef<number | null>(null);
+  const pillHoveringRef = useRef(false);
   const [showEditor, setShowEditor] = useState(false);
   const [editorText, setEditorText] = useState("");
   const [offsetFeedback, setOffsetFeedback] = useState<string | null>(null);
@@ -96,6 +99,42 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
   if (telemetry.volume > 0.01) lastVolRef.current = telemetry.volume;
 
   const activeIdx = telemetry.active_lyric_index;
+
+  const clearPillTimer = () => {
+    if (pillHideTimerRef.current !== null) {
+      window.clearTimeout(pillHideTimerRef.current);
+      pillHideTimerRef.current = null;
+    }
+  };
+
+  const schedulePillAutoHide = (delayMs = 3000) => {
+    clearPillTimer();
+    if (!open) return;
+    pillHideTimerRef.current = window.setTimeout(() => {
+      pillHideTimerRef.current = null;
+      if (!pillHoveringRef.current && volDragRef.current === null && !showEditor && !showPrefs) {
+        setPillHidden(true);
+      }
+    }, delayMs);
+  };
+
+  const wakeBottomPill = () => {
+    setPillHidden(false);
+    schedulePillAutoHide(3000);
+  };
+
+  useEffect(() => {
+    if (!open) {
+      clearPillTimer();
+      pillHoveringRef.current = false;
+      setPillHidden(false);
+      return;
+    }
+    setPillHidden(false);
+    schedulePillAutoHide(3000);
+    return () => clearPillTimer();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, showEditor, showPrefs]);
 
   useEffect(() => {
     if (!open || manualScrollPaused || activeIdx < 0) return;
@@ -187,6 +226,14 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
   return (
     <div
       aria-hidden={!open}
+      onPointerDown={() => {
+        if (open) wakeBottomPill();
+      }}
+      onPointerMove={(e) => {
+        if (open && e.pointerType === "mouse" && e.clientY >= window.innerHeight - 130) {
+          wakeBottomPill();
+        }
+      }}
       style={{
         transform: open ? `translate3d(0, ${dragY}px, 0)` : "translate3d(0, 100%, 0)",
         opacity: open ? 1 : 0,
@@ -483,7 +530,9 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
         {manualScrollPaused && lyrics?.synced && (
           <button
             onClick={handleResync}
-            className="sticky bottom-4 left-1/2 -translate-x-1/2 mx-auto flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-black font-bold text-xs shadow-xl"
+            className={`sticky ${
+              pillHidden ? "bottom-6" : "bottom-24 sm:bottom-20"
+            } left-1/2 -translate-x-1/2 mx-auto flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-white text-black font-bold text-xs shadow-xl transition-[bottom] duration-300`}
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Resync
@@ -491,13 +540,35 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
         )}
       </div>
 
-      {/* Floating Glassmorphic & Minimal Bottom Player Pill */}
-      <div className="relative z-10 px-3 sm:px-6 pb-3 sm:pb-5 pt-1 flex justify-center pointer-events-none">
+      {/* Floating Glassmorphic & Minimal Bottom Player Pill (slides down invisible after 3s idle) */}
+      <div
+        data-testid="lyrics-bottom-pill-wrap"
+        aria-hidden={pillHidden}
+        style={{
+          transform: pillHidden ? "translate3d(0, calc(100% + 28px), 0)" : "translate3d(0, 0, 0)",
+          opacity: pillHidden ? 0 : 1,
+          transition:
+            "transform 480ms cubic-bezier(0.22, 1, 0.36, 1), opacity 360ms ease",
+        }}
+        className="fixed inset-x-0 bottom-0 z-20 px-3 sm:px-6 pb-3 sm:pb-5 pt-1 flex justify-center pointer-events-none"
+      >
         <div
+          onPointerEnter={() => {
+            pillHoveringRef.current = true;
+            setPillHidden(false);
+            clearPillTimer();
+          }}
+          onPointerLeave={() => {
+            pillHoveringRef.current = false;
+            schedulePillAutoHide(3000);
+          }}
+          onPointerDown={() => wakeBottomPill()}
           style={{
             backgroundColor: `rgba(255, 255, 255, ${lookAndFeel.glassOpacity})`,
           }}
-          className="pointer-events-auto w-full max-w-4xl rounded-[26px] backdrop-blur-2xl border border-white/[0.16] shadow-[0_20px_50px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.16)] px-3.5 sm:px-5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-5"
+          className={`${
+            pillHidden ? "pointer-events-none" : "pointer-events-auto"
+          } w-full max-w-4xl rounded-[26px] backdrop-blur-2xl border border-white/[0.16] shadow-[0_20px_50px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,255,255,0.16)] px-3.5 sm:px-5 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-5`}
         >
           {/* Track Info Row (full width on mobile, compact left cluster on desktop) */}
           <div className="flex items-center justify-between gap-2.5 min-w-0 w-full sm:w-[27%]">
@@ -674,6 +745,7 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
                 if (volDragRef.current === e.pointerId) {
                   volDragRef.current = null;
                   onVolume(clientXToVol(e.clientX));
+                  schedulePillAutoHide(3000);
                 }
               }}
               className="w-20 h-6 flex items-center cursor-pointer touch-none"
