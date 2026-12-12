@@ -377,17 +377,16 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
         </div>
       </div>
 
-      {/* Center Hero Album Artwork with Poweramp Physical Swipe Gestures */}
-      <div
-        onPointerDown={track ? handleArtPointerDown : undefined}
-        onPointerMove={track ? handleArtPointerMove : undefined}
-        onPointerUp={track ? handleArtPointerEnd : undefined}
-        onPointerCancel={track ? handleArtPointerEnd : undefined}
-        onWheel={track ? handleArtWheel : undefined}
-        className="flex-1 flex flex-col items-center justify-center min-h-0 py-3 w-full touch-none select-none relative overflow-hidden"
-      >
+      {/* Center Hero Album Artwork stage (swipes attach ONLY to album cover, not full screen background) */}
+      <div className="flex-1 flex flex-col items-center justify-center min-h-0 py-3 w-full select-none relative overflow-hidden">
         {track ? (
           <div
+            data-testid="player-cover-art"
+            onPointerDown={handleArtPointerDown}
+            onPointerMove={handleArtPointerMove}
+            onPointerUp={handleArtPointerEnd}
+            onPointerCancel={handleArtPointerEnd}
+            onWheel={handleArtWheel}
             style={{
               transform: `translate3d(${dragOffset.x || (coverEnterPhase ? swipeDirRef.current * 24 : 0)}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.018}deg) scale(${
                 coverEnterPhase ? 0.965 : dragOffset.y < -15 ? Math.max(0.93, 1 + dragOffset.y * 0.0005) : 1
@@ -395,7 +394,7 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
               opacity: coverEnterPhase ? 0.65 : dragOffset.y < -20 ? Math.max(0.55, 1 + dragOffset.y * 0.003) : 1,
               transition: isSwiping ? "none" : "transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease",
             }}
-            className="relative group w-[min(360px,78vw,40dvh)] max-w-full max-h-full aspect-square cursor-pointer active:cursor-grabbing touch-none will-change-transform"
+            className="relative group w-[min(360px,78vw,40dvh)] max-w-full max-h-full aspect-square cursor-grab active:cursor-grabbing touch-none will-change-transform"
           >
             <div
               ref={albumArtCardRef}

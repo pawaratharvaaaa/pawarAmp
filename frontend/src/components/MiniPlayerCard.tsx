@@ -171,18 +171,8 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
 
       {/* Top Square Artwork Stage with Hover-Only Playback & Timeline Overlay */}
       <div
-        onPointerDown={(e) => {
-          if ((e.target as HTMLElement)?.closest("button, [role='slider']")) return;
-          swipeStartRef.current = { x: e.clientX, pointerId: e.pointerId };
-        }}
         onPointerUp={(e) => {
-          const s = swipeStartRef.current;
-          if (!s || s.pointerId !== e.pointerId) return;
-          const dx = e.clientX - s.x;
-          swipeStartRef.current = null;
-          if (Math.abs(dx) > 48) {
-            onTransport(dx < 0 ? "next" : "prev-force");
-          } else if (e.pointerType === "touch") {
+          if (e.pointerType === "touch" && !(e.target as HTMLElement)?.closest("button, [role='slider']")) {
             setTouchReveal((v) => !v);
           }
         }}
@@ -202,8 +192,24 @@ export const MiniPlayerCard: React.FC<MiniPlayerCardProps> = ({
           }
         />
 
-        {/* Centered Inset Square Cover Artwork */}
-        <div className="relative z-10 w-[82%] aspect-square rounded-lg overflow-hidden shadow-[0_14px_36px_rgba(0,0,0,0.7)] ring-1 ring-white/10 bg-[#171921] flex items-center justify-center">
+        {/* Centered Inset Square Cover Artwork (grab cover to swipe tracks) */}
+        <div
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement)?.closest("button, [role='slider']")) return;
+            swipeStartRef.current = { x: e.clientX, pointerId: e.pointerId };
+          }}
+          onPointerUp={(e) => {
+            const s = swipeStartRef.current;
+            if (!s || s.pointerId !== e.pointerId) return;
+            const dx = e.clientX - s.x;
+            swipeStartRef.current = null;
+            if (Math.abs(dx) > 48) {
+              e.stopPropagation();
+              onTransport(dx < 0 ? "next" : "prev-force");
+            }
+          }}
+          className="relative z-10 w-[82%] aspect-square rounded-lg overflow-hidden shadow-[0_14px_36px_rgba(0,0,0,0.7)] ring-1 ring-white/10 bg-[#171921] flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+        >
           {track.artwork_hash ? (
             <img
               src={`/api/artwork/${track.artwork_hash}`}

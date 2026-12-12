@@ -21,9 +21,11 @@ export const FullscreenArtOverlay: React.FC<FullscreenArtOverlayProps> = ({
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [swiping, setSwiping] = useState(false);
   const startRef = useRef<{ x: number; y: number; t: number; id: number } | null>(null);
+  const backdropTapRef = useRef<{ x: number; y: number; t: number } | null>(null);
 
   const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
+    e.stopPropagation();
     e.preventDefault();
     startRef.current = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
     try {
@@ -43,6 +45,7 @@ export const FullscreenArtOverlay: React.FC<FullscreenArtOverlayProps> = ({
   const onEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     const s = startRef.current;
     if (!s || s.id !== e.pointerId) return;
+    e.stopPropagation();
     const dx = e.clientX - s.x;
     const dy = e.clientY - s.y;
     const dt = Math.max(1, performance.now() - s.t);
@@ -77,16 +80,28 @@ export const FullscreenArtOverlay: React.FC<FullscreenArtOverlayProps> = ({
   return (
     <div
       aria-hidden={!open}
-      onPointerDown={onDown}
-      onPointerMove={onMove}
-      onPointerUp={onEnd}
-      onPointerCancel={onEnd}
+      onPointerDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        backdropTapRef.current = { x: e.clientX, y: e.clientY, t: performance.now() };
+      }}
+      onPointerUp={(e) => {
+        const b = backdropTapRef.current;
+        backdropTapRef.current = null;
+        if (!b || e.target !== e.currentTarget) return;
+        if (
+          Math.abs(e.clientX - b.x) < 10 &&
+          Math.abs(e.clientY - b.y) < 10 &&
+          performance.now() - b.t < 360
+        ) {
+          onClose();
+        }
+      }}
       style={{
         transform: open ? "scale(1)" : "scale(0.95)",
         opacity: open ? 1 : 0,
         transition: "transform 400ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease",
       }}
-      className={`fixed inset-0 z-30 flex flex-col items-center justify-center overflow-hidden bg-[#08090d] select-none touch-none cursor-pointer ${
+      className={`fixed inset-0 z-30 flex flex-col items-center justify-center overflow-hidden bg-[#08090d] select-none ${
         open ? "pointer-events-auto" : "pointer-events-none"
       }`}
     >
@@ -99,13 +114,18 @@ export const FullscreenArtOverlay: React.FC<FullscreenArtOverlayProps> = ({
         scrimGradient="linear-gradient(180deg, rgba(0,0,0,0.12) 0%, rgba(0,0,0,0.12) 55%, rgba(0,0,0,0.56) 100%)"
       />
 
-      {/* Centered Square Cover Art */}
+      {/* Centered Square Cover Art (only grabbing cover swipes tracks) */}
       <div
+        data-testid="fullscreen-cover-art"
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onEnd}
+        onPointerCancel={onEnd}
         style={{
           transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragOffset.x * 0.015}deg)`,
           transition: swiping ? "none" : "transform 400ms cubic-bezier(0.22, 1, 0.36, 1)",
         }}
-        className="relative z-10 w-[74vw] max-w-[400px] sm:max-w-[440px] aspect-square rounded-xl overflow-hidden bg-[#141720] shadow-[0_36px_96px_rgba(0,0,0,0.68)] ring-1 ring-white/[0.1] flex items-center justify-center"
+        className="relative z-10 w-[74vw] max-w-[400px] sm:max-w-[440px] aspect-square rounded-xl overflow-hidden bg-[#141720] shadow-[0_36px_96px_rgba(0,0,0,0.68)] ring-1 ring-white/[0.1] flex items-center justify-center touch-none cursor-grab active:cursor-grabbing"
       >
         {track?.artwork_hash ? (
           <img
