@@ -16,9 +16,15 @@ def _ensure_stdio() -> None:
     if sys.stdout is None or sys.stderr is None:
         try:
             exe_data = Path(sys.executable).resolve().parent / "data"
-            base = exe_data if exe_data.is_dir() else Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "AetherAmp" / "data"
+            if exe_data.is_dir():
+                base = exe_data
+            else:
+                local_base = Path(os.environ.get("LOCALAPPDATA", str(Path.home())))
+                pawar_dir = local_base / "PawarAmp" / "data"
+                legacy_dir = local_base / "AetherAmp" / "data"
+                base = legacy_dir if (legacy_dir.is_dir() and not pawar_dir.is_dir()) else pawar_dir
             base.mkdir(parents=True, exist_ok=True)
-            fh = open(base / "aetheramp.log", "a", encoding="utf-8", buffering=1)
+            fh = open(base / "pawaramp.log", "a", encoding="utf-8", buffering=1)
         except Exception:
             fh = open(os.devnull, "w", encoding="utf-8")
         if sys.stdout is None:
@@ -59,7 +65,7 @@ def _wait_ready(port: int, timeout: float = 12.0) -> bool:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="AetherAmp — Local Poweramp-Grade Audiophile Music Player")
+    parser = argparse.ArgumentParser(description="PawarAmp — Local Poweramp-Grade Audiophile Music Player")
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (e.g., 127.0.0.1 local or 0.0.0.0 LAN for phone access)")
     parser.add_argument("--port", type=int, default=8765, help="Local port for audio engine & UI")
     parser.add_argument("--browser", action="store_true", help="Open in default web browser instead of native WebView2 window")
@@ -75,10 +81,10 @@ def main() -> None:
     srv_thread.start()
 
     if not _wait_ready(port):
-        print("Failed to start AetherAmp audio engine.", file=sys.stderr)
+        print("Failed to start PawarAmp audio engine.", file=sys.stderr)
         sys.exit(1)
 
-    print(f"AetherAmp running locally at {url}")
+    print(f"PawarAmp running locally at {url}")
 
     if args.headless:
         try:
@@ -93,7 +99,7 @@ def main() -> None:
             import webview
 
             window = webview.create_window(
-                "AetherAmp",
+                "PawarAmp",
                 url,
                 width=1140,
                 height=780,

@@ -1,6 +1,6 @@
 # Product Requirements Document (PRD)
 
-## Project: **AetherAmp** — Personal Cross-Platform Poweramp-Grade Audiophile Music Player
+## Project: **PawarAmp** — Personal Cross-Platform Poweramp-Grade Audiophile Music Player
 
 - **Document Version**: `1.0.0`
 - **Status**: Approved for Engineering Specification

@@ -466,7 +466,7 @@ export const MainPlayer: React.FC<MainPlayerProps> = ({
                   track && track.title.length > 28 ? "animate-marquee" : ""
                 }`}
               >
-                {track ? track.title : "AetherAmp Audiophile Player"}
+                {track ? track.title : "PawarAmp Audiophile Player"}
               </h1>
             </div>
             <div className="text-xs sm:text-sm text-[#B3BAC9] truncate mt-0.5">

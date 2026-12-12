@@ -17,17 +17,19 @@ if (-not (Test-Path $Py)) {
     throw "Python .venv not found at $Py"
 }
 
-Write-Host "3/3 Building standalone AetherAmp.exe..."
+Write-Host "3/3 Building standalone PawarAmp.exe..."
 Push-Location $Root
 try {
     & $Py -m PyInstaller --noconfirm --clean aetheramp.spec
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    $BuiltExe = Join-Path $Root "dist\AetherAmp.exe"
-    $TargetExe = Join-Path $Root "AetherAmp.exe"
+    $BuiltExe = Join-Path $Root "dist\PawarAmp.exe"
+    $TargetExe = Join-Path $Root "PawarAmp.exe"
+    $LegacyExe = Join-Path $Root "AetherAmp.exe"
     if (-not (Test-Path $BuiltExe)) {
         throw "Expected PyInstaller output not found: $BuiltExe"
     }
+    if (Test-Path $LegacyExe) { Remove-Item $LegacyExe -Force }
     Copy-Item $BuiltExe $TargetExe -Force
     $SizeMB = [math]::Round((Get-Item $TargetExe).Length / 1MB, 2)
     Write-Host "EXE Ready: $TargetExe ($SizeMB MB)"

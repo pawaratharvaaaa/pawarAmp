@@ -606,6 +606,20 @@ export function App() {
                   onPlayQueue={(ids, idx) => api.playQueue(ids, idx).then(setTelemetry)}
                   onPlayNext={handlePlayNext}
                   onAddToQueue={handleAddToQueue}
+                  onPlayWithLyrics={(ids, idx) => {
+                    api.playQueue(ids, idx).then(setTelemetry);
+                    setShowLyrics(true);
+                  }}
+                  onFilterArtist={(ar) => {
+                    setLibFilterAlbum(null);
+                    setLibFilterArtist(ar);
+                  }}
+                  onToggleFavorite={async (t) => {
+                    const next = (t.rating ?? 0) >= 5 ? 0 : 5;
+                    await api.setRating(t.id, next);
+                    if (track?.id === t.id) setTrack({ ...track, rating: next });
+                    notifyQueueAction(next ? `Favorited • ${t.title}` : `Removed Favorite • ${t.title}`);
+                  }}
                   onRemoveTrack={handleRemoveFromLibrary}
                   onLibraryChanged={() => setLibraryRefreshKey((k) => k + 1)}
                 />
@@ -665,6 +679,20 @@ export function App() {
                 }}
                 onPlayNext={handlePlayNext}
                 onAddToQueue={handleAddToQueue}
+                onPlayWithLyrics={(ids, idx) => {
+                  api.playQueue(ids, idx).then(setTelemetry);
+                  setShowLyrics(true);
+                }}
+                onFilterArtist={(ar) => {
+                  setLibFilterAlbum(null);
+                  setLibFilterArtist(ar);
+                }}
+                onToggleFavorite={async (t) => {
+                  const next = (t.rating ?? 0) >= 5 ? 0 : 5;
+                  await api.setRating(t.id, next);
+                  if (track?.id === t.id) setTrack({ ...track, rating: next });
+                  notifyQueueAction(next ? `Favorited • ${t.title}` : `Removed Favorite • ${t.title}`);
+                }}
                 onRemoveTrack={handleRemoveFromLibrary}
                 onLibraryChanged={() => setLibraryRefreshKey((k) => k + 1)}
               />

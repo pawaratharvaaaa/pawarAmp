@@ -146,7 +146,7 @@ def list_audio_devices(allow_reinit: bool = False) -> list[AudioDeviceInfo]:
             default_out_idx = int(raw_out) if raw_out is not None else -1
         except Exception as exc:
             import sys
-            print(f"[AetherAmp] list_audio_devices failed: {exc!r}", file=sys.stderr)
+            print(f"[PawarAmp] list_audio_devices failed: {exc!r}", file=sys.stderr)
             return devices
 
         for idx, dev in enumerate(all_devs):

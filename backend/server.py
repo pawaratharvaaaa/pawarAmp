@@ -31,7 +31,11 @@ def _resolve_data_dir() -> Path:
         if exe_data.is_dir():
             return exe_data
         local_base = Path(os.environ.get("LOCALAPPDATA", str(Path.home())))
-        return local_base / "AetherAmp" / "data"
+        pawar_dir = local_base / "PawarAmp" / "data"
+        legacy_dir = local_base / "AetherAmp" / "data"
+        if legacy_dir.is_dir() and not pawar_dir.is_dir():
+            return legacy_dir
+        return pawar_dir
     return APP_ROOT / "data"
 
 
@@ -135,7 +139,7 @@ def _broadcast_telemetry(tel: PlaybackTelemetry) -> None:
 
 engine = PowerampAudioEngine(db, on_telemetry=_broadcast_telemetry)
 
-app = FastAPI(title="AetherAmp Local Audio Engine", version="1.0.0")
+app = FastAPI(title="PawarAmp Local Audio Engine", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],

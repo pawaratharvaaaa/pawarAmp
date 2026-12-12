@@ -448,7 +448,7 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
                 )}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-[13px] sm:text-xs font-semibold text-white truncate">{track?.title || "AetherAmp"}</div>
+                <div className="text-[13px] sm:text-xs font-semibold text-white truncate">{track?.title || "PawarAmp"}</div>
                 <div className="text-[11px] text-white/60 truncate">{track?.artist || "Offline Player"}</div>
               </div>
             </div>

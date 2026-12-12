@@ -121,7 +121,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="AetherAmp",
+    name="PawarAmp",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

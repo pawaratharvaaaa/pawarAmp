@@ -338,7 +338,7 @@ class AetherPlaybackService : MediaSessionService() {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val ch = NotificationChannel(
                 NOTIF_CHANNEL_ID,
-                "AetherAmp Now Playing",
+                "PawarAmp Now Playing",
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
                 description = "Interactive song controls, timeline scrubber, and dynamic song theme"
@@ -598,7 +598,7 @@ class AetherPlaybackService : MediaSessionService() {
         ): MediaNotification {
             val meta = mediaSession.player.mediaMetadata
             val isPlaying = mediaSession.player.isPlaying
-            val title = curTrack?.title ?: meta.title ?: "AetherAmp"
+            val title = curTrack?.title ?: meta.title ?: "PawarAmp"
             val artist = curTrack?.artist ?: meta.artist ?: "Local Music Player"
             val subText = if (curTrack != null) {
                 val khz = if (curTrack.sampleRate > 0) String.format("%.1f kHz", curTrack.sampleRate / 1000.0) else ""

@@ -1,6 +1,6 @@
 # Technical & Functional Requirements Specification
 
-## Project: **AetherAmp** — Cross-Platform Poweramp-Grade Audiophile Music Player
+## Project: **PawarAmp** — Cross-Platform Poweramp-Grade Audiophile Music Player
 
 - **Specification Version**: `1.0.0`
 - **Date**: December 2026

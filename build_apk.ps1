@@ -34,7 +34,9 @@ try {
 
 $OutApk = Join-Path $Root "android\app\build\outputs\apk\$Variant\app-$Variant.apk"
 if (Test-Path $OutApk) {
-    $DestApk = Join-Path $Root "AetherAmp.apk"
+    $LegacyApk = Join-Path $Root "AetherAmp.apk"
+    if (Test-Path $LegacyApk) { Remove-Item $LegacyApk -Force }
+    $DestApk = Join-Path $Root "PawarAmp.apk"
     Copy-Item $OutApk $DestApk -Force
     Write-Host "APK Ready: $DestApk (source: $OutApk)"
 }

@@ -239,7 +239,7 @@ export function useMediaSession({ track, telemetry, onTransport, onSeek }: UseMe
         body,
         icon: artUrl,
         badge: artUrl,
-        tag: "aetheramp-now-playing",
+        tag: "pawaramp-now-playing",
         renotify: false,
         silent: true,
         requireInteraction: isPlaying,
