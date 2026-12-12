@@ -63,11 +63,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [osNotifEnabled, setOsNotifEnabled] = useState<boolean>(
     () => localStorage.getItem("aetheramp_os_notifications") !== "off",
   );
+  const [nativeToastActive, setNativeToastActive] = useState(false);
+  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
 
   const loadRoots = () => api.listRoots().then(setRoots);
 
   useEffect(() => {
     loadRoots();
+    api
+      .getNotificationsConfig()
+      .then((cfg) => {
+        setOsNotifEnabled(cfg.enabled);
+        setNativeToastActive(Boolean(cfg.native_toast));
+        localStorage.setItem("aetheramp_os_notifications", cfg.enabled ? "on" : "off");
+      })
+      .catch(() => {});
   }, []);
 
   return (
@@ -396,48 +406,67 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
       {/* OS Media & Lock-Screen Notification Controls */}
       <section className="p-4 sm:p-5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-bold text-white">
             <Bell className="w-4 h-4 text-[var(--accent)]" />
             <h2>Media Notification &amp; Lock Screen Controls</h2>
           </div>
-          {isAndroidNative() ? (
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => {
-                window.AetherAndroid?.callAsync("perm_btn", "POST", "/api/android/request-permissions", "{}");
+              onClick={async () => {
+                if (!isAndroidNative() && !nativeToastActive && notifPerm !== "granted") {
+                  const res = await requestMediaNotificationPermission();
+                  setNotifPerm(res);
+                }
+                setOsNotifEnabled(true);
+                localStorage.setItem("aetheramp_os_notifications", "on");
+                await api.testNotification();
+                setNotifFeedback("Notification sent");
+                setTimeout(() => setNotifFeedback(null), 2200);
               }}
               className="px-3 py-1.5 rounded-full bg-white/[0.08] border border-white/15 text-white text-xs font-semibold hover:bg-white/[0.15] transition"
             >
-              Grant Android Permissions
+              {notifFeedback || "Test Notification"}
             </button>
-          ) : (
-            notifPerm !== "granted" &&
-            notifPerm !== "unsupported" && (
+            {isAndroidNative() ? (
               <button
                 type="button"
-                onClick={async () => {
-                  const res = await requestMediaNotificationPermission();
-                  setNotifPerm(res);
+                onClick={() => {
+                  window.AetherAndroid?.callAsync("perm_btn", "POST", "/api/android/request-permissions", "{}");
                 }}
                 className="px-3 py-1.5 rounded-full bg-[var(--accent)] text-[#0C0D11] text-xs font-bold hover:brightness-110 transition"
               >
-                Enable Notification
+                Grant Android Permissions
               </button>
-            )
-          )}
+            ) : (
+              notifPerm !== "granted" &&
+              notifPerm !== "unsupported" && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const res = await requestMediaNotificationPermission();
+                    setNotifPerm(res);
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-[var(--accent)] text-[#0C0D11] text-xs font-bold hover:brightness-110 transition"
+                >
+                  Allow Browser Alerts
+                </button>
+              )
+            )}
+          </div>
         </div>
         <label className="flex items-center justify-between p-3 rounded-xl bg-black/25 border border-white/5 cursor-pointer text-xs">
           <div>
             <div className="font-semibold text-white">Now Playing Notification Controls</div>
             <div className="text-[10px] text-[#8E96A8]">
-              Shows Play/Pause/Prev/Next in system media tray &amp; notifications (
+              Shows song artwork, track info &amp; timeline in notifications (
               {isAndroidNative()
-                ? "Android Media3 Foreground Service Active"
-                : notifPerm === "granted"
-                  ? "Active"
-                  : notifPerm === "denied"
-                    ? "Blocked in browser"
+                ? "Android Media3 Notification & Lockscreen Active"
+                : nativeToastActive
+                  ? "Windows Toast + System Media Controls Active"
+                  : notifPerm === "granted"
+                    ? "Browser Notification & Media Session Active"
                     : "OS Media Session Active"}
               )
             </div>
@@ -449,6 +478,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               const checked = e.target.checked;
               setOsNotifEnabled(checked);
               localStorage.setItem("aetheramp_os_notifications", checked ? "on" : "off");
+              void api.setNotificationsConfig(checked).catch(() => {});
             }}
             className="accent-[var(--accent)] w-4 h-4"
           />

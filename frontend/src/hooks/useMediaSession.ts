@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
+import { api } from "../api";
 import type { PlaybackTelemetry, TrackInfo } from "../types";
 
 interface UseMediaSessionParams {
@@ -9,8 +10,9 @@ interface UseMediaSessionParams {
 }
 
 /**
- * Generate a tiny sub-audible (-90 dBFS) 1-second stereo PCM WAV Blob URL.
- * Non-all-zero PCM ensures Chromium / Android / Windows SMTC activate real OS media controls.
+ * Generate an inaudible 10 Hz sub-sonic (-54 dBFS) 1-second stereo PCM WAV Blob URL.
+ * Above Chromium's -70 dBFS silence monitor threshold so OS SMTC (Windows/Chrome/macOS)
+ * keeps media controls, album artwork, and seek timeline active while remaining silent.
  */
 function createSubAudibleWavUrl(): string {
   const sampleRate = 8000;
@@ -39,7 +41,7 @@ function createSubAudibleWavUrl(): string {
   view.setUint32(40, dataBytes, true);
 
   for (let i = 0; i < samples; i++) {
-    const val = i % 2 === 0 ? 1 : -1;
+    const val = Math.round(Math.sin((2 * Math.PI * 10 * i) / sampleRate) * 64);
     view.setInt16(44 + i * 4, val, true);
     view.setInt16(46 + i * 4, val, true);
   }
@@ -68,6 +70,7 @@ export function useMediaSession({ track, telemetry, onTransport, onSeek }: UseMe
   const durRef = useRef(telemetry.duration_ms || track?.duration_ms || 0);
   const stateRef = useRef(telemetry.state);
   const lastNotifSigRef = useRef<string>("");
+  const nativeToastActiveRef = useRef<boolean>(false);
 
   onTransportRef.current = onTransport;
   onSeekRef.current = onSeek;
@@ -76,6 +79,16 @@ export function useMediaSession({ track, telemetry, onTransport, onSeek }: UseMe
   stateRef.current = telemetry.state;
 
   const isAndroid = typeof window !== "undefined" && Boolean((window as unknown as { AetherAndroid?: unknown }).AetherAndroid);
+
+  useEffect(() => {
+    if (isAndroid) return;
+    api
+      .getNotificationsConfig()
+      .then((cfg) => {
+        nativeToastActiveRef.current = Boolean(cfg.native_toast);
+      })
+      .catch(() => {});
+  }, [isAndroid]);
 
   // Create persistent keep-alive <audio> element + register media notification Service Worker (Desktop/Browser only)
   useEffect(() => {
@@ -217,9 +230,9 @@ export function useMediaSession({ track, telemetry, onTransport, onSeek }: UseMe
     }
   }, [track, Math.floor(telemetry.position_ms / 1000), telemetry.duration_ms]);
 
-  // Sync persistent OS toast notification (Desktop/Browser only; Android Media3 handles lockscreen & tray natively)
+  // Sync persistent OS toast notification (fallback when backend native Windows toast isn't active)
   const showTrackNotification = useCallback((t: TrackInfo, state: PlaybackTelemetry["state"]) => {
-    if (isAndroid) return;
+    if (isAndroid || nativeToastActiveRef.current) return;
     if (typeof window === "undefined" || !("Notification" in window) || Notification.permission !== "granted") {
       return;
     }
@@ -253,8 +266,19 @@ export function useMediaSession({ track, telemetry, onTransport, onSeek }: UseMe
         actions?: Array<{ action: string; title: string }>;
       };
       reg.showNotification(title, opts).catch(() => {});
+    } else {
+      try {
+        new Notification(title, {
+          body,
+          icon: artUrl,
+          tag: "pawaramp-now-playing",
+          silent: true,
+        });
+      } catch {
+        // Ignore if constructor blocked by WebView policy
+      }
     }
-  }, []);
+  }, [isAndroid]);
 
   useEffect(() => {
     if (!track || telemetry.state === "stopped") return;

@@ -265,6 +265,18 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ content, as_lrc }),
     }),
+
+  getNotificationsConfig: () =>
+    reqJson<{ enabled: boolean; native_toast: boolean }>("/api/notifications/config"),
+  setNotificationsConfig: (enabled: boolean) =>
+    reqJson<{ enabled: boolean; native_toast: boolean }>("/api/notifications/config", {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+  testNotification: () =>
+    reqJson<{ status: string; native_toast?: boolean }>("/api/notifications/test", {
+      method: "POST",
+    }),
 };
 
 export function formatTimeMs(ms: number): string {

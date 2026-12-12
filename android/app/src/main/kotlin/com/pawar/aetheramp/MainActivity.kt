@@ -284,9 +284,9 @@ class MainActivity : AppCompatActivity() {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val notifMissing = ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            if (notifMissing && (force || !prefs.getBoolean("asked_notif_v2", false))) {
+            if (notifMissing && (force || !prefs.getBoolean("asked_notif_v3", false))) {
                 needed += Manifest.permission.POST_NOTIFICATIONS
-                prefs.edit().putBoolean("asked_notif_v2", true).apply()
+                prefs.edit().putBoolean("asked_notif_v3", true).apply()
             }
         }
         if (needed.isNotEmpty()) {

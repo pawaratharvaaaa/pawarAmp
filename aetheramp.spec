@@ -2,7 +2,7 @@
 
 from PyInstaller.utils.hooks import collect_all
 
-datas = [("frontend/dist", "frontend/dist")]
+datas = [("frontend/dist", "frontend/dist"), ("assets/aetheramp.ico", "assets")]
 binaries = []
 hiddenimports = [
     "backend",
@@ -14,6 +14,7 @@ hiddenimports = [
     "backend.lyrics",
     "backend.models",
     "backend.server",
+    "backend.win_notify",
     "uvicorn.logging",
     "uvicorn.loops",
     "uvicorn.loops.auto",

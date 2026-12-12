@@ -20,6 +20,7 @@ from .dsp import compute_frequency_response
 from .library import LibraryScanner
 from .lyrics import resolve_lyrics_offline, save_lrc_offset_to_file, save_sidecar_lyrics
 from .models import DspConfig, EqBand, EqFilterType, EqPreset, OutputConfig, PlaybackTelemetry, RepeatMode, ShuffleMode
+from .win_notify import WindowsToastNotifier
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 BUNDLE_ROOT = Path(getattr(sys, "_MEIPASS", APP_ROOT))
@@ -110,13 +111,46 @@ class BindDevicePresetRequest(BaseModel):
     preset_name: str
 
 
+class NotificationConfigRequest(BaseModel):
+    enabled: bool
+
+
 db = LibraryDatabase(DB_PATH)
 scanner = LibraryScanner(db, ARTWORK_CACHE_DIR)
 ws_clients: set[WebSocket] = set()
 main_loop: Optional[asyncio.AbstractEventLoop] = None
+win_notifier = WindowsToastNotifier(BUNDLE_ROOT / "assets" / "aetheramp.ico", ARTWORK_CACHE_DIR)
+win_notifier.set_enabled(db.get_state("os_notifications", "on") != "off")
+_last_notified_sig: Optional[tuple[Optional[int], str]] = None
+
+
+def _sync_win_notification(tel: PlaybackTelemetry, force: bool = False) -> None:
+    global _last_notified_sig
+    if not force:
+        sig = (tel.track_id, tel.state)
+        if sig == _last_notified_sig:
+            return
+        _last_notified_sig = sig
+    if tel.track_id is None or tel.state == "stopped":
+        if force:
+            win_notifier.notify_from_telemetry(None, "stopped", 0, 0, None, force=True)
+        return
+    try:
+        track_info = db.get_track(tel.track_id)
+    except Exception:
+        track_info = None
+    win_notifier.notify_from_telemetry(
+        track_id=tel.track_id,
+        state=tel.state,
+        position_ms=tel.position_ms,
+        duration_ms=tel.duration_ms,
+        track_info=track_info,
+        force=force,
+    )
 
 
 def _broadcast_telemetry(tel: PlaybackTelemetry) -> None:
+    _sync_win_notification(tel, force=False)
     if main_loop is None or not ws_clients:
         return
     payload = tel.model_dump_json()
@@ -152,6 +186,7 @@ app.add_middleware(
 async def _on_startup() -> None:
     global main_loop
     main_loop = asyncio.get_running_loop()
+    win_notifier.start()
     # Initialize default 10-band graphic EQ if empty
     cfg = engine.dsp.get_config()
     if not cfg.bands:
@@ -164,6 +199,7 @@ async def _on_startup() -> None:
 
 @app.on_event("shutdown")
 async def _on_shutdown() -> None:
+    win_notifier.shutdown()
     engine.shutdown()
     db.close()
 
@@ -173,6 +209,36 @@ async def _on_shutdown() -> None:
 @app.get("/api/health")
 def health() -> dict[str, Any]:
     return {"status": "ok", "offline": True, "dsp_bits": 64}
+
+
+@app.get("/api/notifications/config")
+def get_notifications_config() -> dict[str, Any]:
+    enabled = db.get_state("os_notifications", "on") != "off"
+    win_notifier.set_enabled(enabled)
+    return {
+        "enabled": enabled,
+        "native_toast": bool(win_notifier.available and os.environ.get("PAWARAMP_ENABLE_WIN_NOTIFY") == "1"),
+    }
+
+
+@app.post("/api/notifications/config")
+def set_notifications_config(req: NotificationConfigRequest) -> dict[str, Any]:
+    db.set_state("os_notifications", "on" if req.enabled else "off")
+    win_notifier.set_enabled(req.enabled)
+    if req.enabled:
+        _sync_win_notification(engine.get_telemetry(), force=True)
+    return {
+        "enabled": req.enabled,
+        "native_toast": bool(win_notifier.available and os.environ.get("PAWARAMP_ENABLE_WIN_NOTIFY") == "1"),
+    }
+
+
+@app.post("/api/notifications/test")
+def trigger_test_notification() -> dict[str, Any]:
+    db.set_state("os_notifications", "on")
+    win_notifier.set_enabled(True)
+    _sync_win_notification(engine.get_telemetry(), force=True)
+    return {"status": "shown", "native_toast": win_notifier.available}
 
 
 @app.post("/api/library/pick-folder")

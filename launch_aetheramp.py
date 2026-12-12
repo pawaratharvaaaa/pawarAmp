@@ -35,6 +35,7 @@ def _ensure_stdio() -> None:
 
 multiprocessing.freeze_support()
 _ensure_stdio()
+os.environ.setdefault("PAWARAMP_ENABLE_WIN_NOTIFY", "1")
 
 import uvicorn
 

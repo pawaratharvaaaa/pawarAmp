@@ -100,6 +100,32 @@ class AetherWebBridge(
                 JSONObject().put("status", "requested").toString()
             }
 
+            path == "/api/notifications/config" && method == "GET" -> {
+                val svc = waitForService()
+                JSONObject()
+                    .put("enabled", svc.isOsNotificationsEnabled())
+                    .put("native_toast", false)
+                    .toString()
+            }
+
+            path == "/api/notifications/config" && method == "POST" -> {
+                val enabled = body.optBoolean("enabled", true)
+                val svc = waitForService()
+                svc.setOsNotificationsEnabled(enabled)
+                JSONObject()
+                    .put("enabled", svc.isOsNotificationsEnabled())
+                    .put("native_toast", false)
+                    .toString()
+            }
+
+            path == "/api/notifications/test" && method == "POST" -> {
+                mainHandler.post { onRequestPermissionsRequested() }
+                val svc = waitForService()
+                svc.setOsNotificationsEnabled(true)
+                svc.triggerNotificationRefresh()
+                JSONObject().put("status", "shown").toString()
+            }
+
             path == "/api/library/pick-folder" && method == "POST" -> {
                 val latch = java.util.concurrent.CountDownLatch(1)
                 var picked: Uri? = null
