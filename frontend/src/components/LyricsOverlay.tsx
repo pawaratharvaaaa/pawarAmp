@@ -82,6 +82,7 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
   const [manualScrollPaused, setManualScrollPaused] = useState(false);
   const resumeTimerRef = useRef<number | null>(null);
   const [showPrefs, setShowPrefs] = useState(false);
+  const [hoveredLineIdx, setHoveredLineIdx] = useState<number | null>(null);
   const [showEditor, setShowEditor] = useState(false);
   const [editorText, setEditorText] = useState("");
   const [offsetFeedback, setOffsetFeedback] = useState<string | null>(null);
@@ -200,10 +201,10 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
       <BlurredArtBackdrop
         artworkHash={track?.artwork_hash}
         dominantColor={track?.dominant_color}
-        blurPx={16}
-        brightness={0.82}
+        blurPx={28}
+        brightness={0.68}
         saturate={1.15}
-        scrimGradient="linear-gradient(180deg, rgba(0,0,0,0.20) 0%, rgba(0,0,0,0.26) 48%, rgba(0,0,0,0.44) 100%)"
+        scrimGradient="linear-gradient(180deg, rgba(10,11,16,0.42) 0%, rgba(10,11,16,0.52) 48%, rgba(10,11,16,0.74) 100%)"
       />
 
       {/* Minimal Spotify-Fullscreen-Style Top Header */}
@@ -320,6 +321,15 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
                   ))}
                 </div>
               </div>
+              <label className="flex items-center justify-between pt-1 cursor-pointer">
+                <span className="text-white/75">Depth Blur Focus</span>
+                <input
+                  type="checkbox"
+                  checked={lookAndFeel.lyricsBlurFocus}
+                  onChange={(e) => onUpdateLookAndFeel({ lyricsBlurFocus: e.target.checked })}
+                  className="accent-[var(--accent)] w-3.5 h-3.5"
+                />
+              </label>
             </div>
           )}
         </div>
@@ -331,31 +341,70 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
         onWheel={handleUserScroll}
         onTouchMove={handleUserScroll}
         style={{
-          maskImage: "linear-gradient(180deg, transparent 0%, black 8%, black 92%, transparent 100%)",
-          WebkitMaskImage: "linear-gradient(180deg, transparent 0%, black 8%, black 92%, transparent 100%)",
+          maskImage: "linear-gradient(180deg, transparent 0%, black 10%, black 88%, transparent 100%)",
+          WebkitMaskImage: "linear-gradient(180deg, transparent 0%, black 10%, black 88%, transparent 100%)",
         }}
-        className="lyrics-original-font relative z-10 flex-1 overflow-y-auto overflow-x-hidden px-5 sm:px-16 py-10 sm:py-16"
+        className="lyrics-original-font relative z-10 flex-1 overflow-y-auto overflow-x-hidden px-5 sm:px-16"
       >
         {lyrics && lyrics.lines.length > 0 ? (
           <div
-            className={`max-w-3xl w-full mx-auto flex flex-col gap-4 sm:gap-6 pb-20 ${
+            className={`max-w-3xl w-full mx-auto flex flex-col gap-4 sm:gap-5 pt-[12vh] pb-[30vh] ${
               lookAndFeel.lyricsAlign === "center" ? "items-center text-center" : "items-start text-left"
             }`}
           >
             {lyrics.lines.map((ln, idx) => {
+              const focusAnchorIdx = activeIdx >= 0 ? activeIdx : 0;
               const isActive = lyrics.synced && idx === activeIdx;
               const isPast = lyrics.synced && activeIdx >= 0 && idx < activeIdx;
-              const dist = activeIdx >= 0 ? Math.abs(idx - activeIdx) : 1;
+              const dist = Math.abs(idx - focusAnchorIdx);
+              const isHovered = hoveredLineIdx === idx;
               const canSeek = lyrics.synced && ln.timestamp_ms !== null;
 
               const useBlur = lookAndFeel.lyricsBlurFocus;
-              const stateStyle = !lyrics.synced
-                ? "text-white/90"
-                : isActive
-                  ? "text-white md:blur-none drop-shadow-[0_2px_16px_rgba(255,255,255,0.22)]"
-                  : isPast
-                    ? `${useBlur ? (dist <= 1 ? "md:blur-[1.2px]" : "md:blur-[2px]") : ""} text-white/35 md:hover:blur-none hover:text-white/95`
-                    : `${useBlur ? (dist <= 1 ? "md:blur-[0.9px]" : "md:blur-[1.6px]") : ""} text-white/62 md:hover:blur-none hover:text-white/95`;
+              const applyBlur = Boolean(
+                lyrics.synced && useBlur && !isActive && !isHovered && !manualScrollPaused && dist > 0,
+              );
+              const blurRadiusPx = !applyBlur
+                ? 0
+                : dist === 1
+                  ? 1.8
+                  : dist === 2
+                    ? 3.1
+                    : dist === 3
+                      ? 4.6
+                      : dist === 4
+                        ? 6.0
+                        : 7.4;
+
+              const lineOpacity = !lyrics.synced
+                ? 0.92
+                : isActive || isHovered
+                  ? 1
+                  : manualScrollPaused
+                    ? isPast
+                      ? 0.58
+                      : 0.78
+                    : dist === 0
+                      ? 0.85
+                      : dist === 1
+                        ? isPast
+                          ? 0.42
+                          : 0.56
+                        : dist === 2
+                          ? isPast
+                            ? 0.30
+                            : 0.44
+                          : dist === 3
+                            ? isPast
+                              ? 0.22
+                              : 0.34
+                            : dist === 4
+                              ? isPast
+                                ? 0.16
+                                : 0.25
+                              : isPast
+                                ? 0.12
+                                : 0.18;
 
               return (
                 <button
@@ -364,6 +413,8 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
                     lineRefs.current[idx] = el;
                   }}
                   disabled={!canSeek}
+                  onMouseEnter={() => setHoveredLineIdx(idx)}
+                  onMouseLeave={() => setHoveredLineIdx((cur) => (cur === idx ? null : cur))}
                   onClick={() => {
                     if (canSeek && ln.timestamp_ms !== null) {
                       onSeek(Math.max(0, ln.timestamp_ms + (lyrics.offset_ms || 0)));
@@ -372,11 +423,20 @@ export const LyricsOverlay: React.FC<LyricsOverlayProps> = ({
                   }}
                   style={{
                     fontSize: `clamp(21px, 5.8vw, ${lookAndFeel.lyricsFontSize}px)`,
-                    textShadow: "0 2px 14px rgba(0, 0, 0, 0.55)",
+                    filter: blurRadiusPx > 0 ? `blur(${blurRadiusPx}px)` : "none",
+                    opacity: lineOpacity,
+                    transform: isActive ? "scale(1)" : "scale(0.985)",
+                    transformOrigin:
+                      lookAndFeel.lyricsAlign === "center" ? "center center" : "left center",
+                    transition:
+                      "filter 420ms cubic-bezier(0.22, 1, 0.36, 1), opacity 380ms ease, transform 420ms cubic-bezier(0.22, 1, 0.36, 1)",
+                    textShadow: isActive
+                      ? "0 2px 20px rgba(255, 255, 255, 0.24)"
+                      : "0 2px 14px rgba(0, 0, 0, 0.45)",
                   }}
-                  className={`w-full max-w-full break-words font-bold tracking-[-0.015em] leading-[1.22] transition-[opacity,color] duration-200 ease-out ${
+                  className={`w-full max-w-full break-words font-bold tracking-[-0.015em] leading-[1.24] text-white ${
                     lookAndFeel.lyricsAlign === "center" ? "text-center" : "text-left"
-                  } ${canSeek ? "cursor-pointer" : "cursor-default"} ${stateStyle}`}
+                  } ${canSeek ? "cursor-pointer" : "cursor-default"}`}
                 >
                   {isActive && ln.words.length > 0 ? (
                     <span>
